@@ -4,15 +4,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>SR Zone — Admin</title>
 <style>
-:root{--bg:#0d0e10;--s1:#16181b;--s2:#202327;--bd:#2c3036;--tx:#eef0f3;--mu:#98a0ab;--ac:#fff;--ok:#22c55e;--er:#ef4444;--wn:#f59e0b;color-scheme:dark}
+:root{--bg:#0d0e10;--s1:#16181b;--s2:#202327;--bd:#2c3036;--tx:#eef0f3;--mu:#98a0ab;--ac:#007aff;--ok:#22c55e;--er:#ef4444;--wn:#f59e0b;color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:80px}
 header{position:sticky;top:0;z-index:20;background:rgba(13,14,16,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--bd);padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
 .bar{max-width:900px;margin:auto;display:flex;align-items:center;gap:10px}
 .logo{font-weight:700;font-size:17px;flex:1}.logo b{color:var(--ac)}
+@media(max-width:699px){.lg-rest{display:none}}
 .tabs{display:flex;gap:6px;max-width:900px;margin:10px auto 0}
 .tabs button{flex:1;padding:9px;border-radius:8px;border:1px solid var(--bd);background:var(--s1);color:var(--mu);font-weight:600; font-size:13px; font-family: inherit;cursor:pointer}
-.tabs button.on{background:var(--ac);border-color:var(--ac);color:#000}
+.tabs button.on{background:var(--ac);border-color:var(--ac);color:#fff}
 main{max-width:900px;margin:auto;padding:14px}
 .tab{display:none}.tab.on{display:block}
 .note{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.35);color:#fcd48a;padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:13px}
@@ -27,7 +28,7 @@ input,select{width:100%;background:var(--bg);border:1px solid var(--bd);color:va
 input:focus{border-color:var(--ac)}input.bad{border-color:var(--er)}
 .btn,.ib{border:1px solid var(--bd);background:var(--s2);color:var(--tx);border-radius:999px;padding:0 14px;min-height:42px;font-weight:900; font-size:13px; font-family: inherit;cursor:pointer;white-space:nowrap}
 .ib{padding:0;width:42px;flex:none}.btn:hover,.ib:hover{background:#2b2f35}
-.pri{background:var(--ac);border-color:var(--ac);color:#000}.dng:hover{background:var(--er);border-color:var(--er)}
+.pri{background:var(--ac);border-color:var(--ac);color:#fff}.dng:hover{background:var(--er);border-color:var(--er)}
 .tag{font-size:10px;background:var(--er);padding:2px 7px;border-radius:99px}
 .ttl{font-weight:700;margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .mu{color:var(--mu);font-size:12px}.dot{width:9px;height:9px;border-radius:50%;background:var(--ok)}.dot.d{background:var(--wn)}
@@ -50,6 +51,8 @@ input:focus{border-color:var(--ac)}input.bad{border-color:var(--er)}
 .keyc .kc-code{flex:2.2 1 0}
 .keyc .kc-date{flex:1.25 1 0}
 .keyc .kc-time{flex:1 1 0}
+.keyc .mtog{background:var(--s2);border:1px solid var(--bd);color:var(--ac);border-radius:6px;padding:1px 6px;font-size:10px;font-weight:700;font-family:inherit;cursor:pointer}
+.bar .btn{min-height:36px;padding:0 12px}
 .keyc .k-act{display:flex;gap:3px;flex:none;align-items:center}
 .keyc .ib{width:34px;height:36px;min-height:36px;font-size:13px}
 .keyc .k7m{height:36px;min-height:36px;padding:0 9px;font-size:11px;border-radius:999px}
@@ -94,7 +97,7 @@ input:focus{border-color:var(--ac)}input.bad{border-color:var(--er)}
 #impBox .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 @media(max-width:620px){#impBox .g4{grid-template-columns:1fr 1fr}}
 </style></head><body>
-<header><div class="bar"><div class="logo">SR <b>Zone</b> / Admin</div><span class="dot" id="dot" title="Unpushed changes"></span><button class="btn pri" id="push">☁ Push</button></div>
+<header><div class="bar"><div class="logo">SR<span class="lg-rest"> <b>Zone</b> / Admin</span></div><span class="dot" id="dot" title="Unpushed changes"></span><button class="btn" id="pullTop" title="Pull from GitHub">↓ Pull</button><button class="btn pri" id="push">☁ Push</button></div>
 <div class="tabs"><button data-t="keys" class="on">🔑 Keys</button><button data-t="courses">📅 Courses</button><button data-t="settings">⚙ Settings</button></div></header>
 <main>
 <section class="tab on" id="t-keys">
@@ -200,11 +203,22 @@ const rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'ABCDEFGH
 const newKey=code=>({
   code,
   startDate:ktpl.date||localToday(),
+  _n:1,_base:ktpl.date||localToday(),
   studyTime:ktpl.time||'19:00',
   expires:lToExp(fmtL(nptNow(365*1440))),
   window_start:toISO(fmtL(nptNow())),
   window_end:toISO(fmtL(nptNow(7)))
 });
+function calcStart(base,n){
+  if(!base)return base;
+  const d=new Date(base+'T00:00:00Z');let c=Math.max(1,n|0)-1;
+  while(c>0){
+    d.setUTCDate(d.getUTCDate()-1);
+    const iso=d.toISOString().slice(0,10);
+    if(d.getUTCDay()!==6&&!holidays.includes(iso))c--;
+  }
+  return d.toISOString().slice(0,10);
+}
 function renderKeys(){
   $('#ktplDate').value=ktpl.date;$('#ktplTime').value=ktpl.time;
   const q=$('#kq').value.trim().toLowerCase(),now=lToExp(fmtL(nptNow()));
@@ -217,7 +231,7 @@ function renderKeys(){
     return `<div class="card keyc${ex?' exp':''}${isOpen?' open':''}" data-i="${i}">
 <div class="k-main">
 <label class="kc-code"><span class="lbl-row">Key ${ex?'<span class="tag">expired</span>':''}</span><input data-f="code" value="${esc(k.code)}" placeholder="Key code" enterkeyhint="next" autocapitalize="off" spellcheck="false"></label>
-<label class="kc-date"><span class="lbl-row">Start date <span class="dow">${dow(k.startDate)}</span></span><input type="date" data-f="startDate" value="${esc(k.startDate||'')}" enterkeyhint="next"></label>
+<label class="kc-date"><span class="lbl-row"><button type="button" class="mtog" data-a="mode" title="Switch between start date and course day">${k._m==='day'?'Day #':'Date'} ⇄</button><span class="dow">${k._m==='day'?esc((k._base||k.startDate||'').slice(5)):dow(k._base||k.startDate)}</span><span class="chip eff">${(k._n||1)>1?'→ '+esc(k.startDate):''}</span></span>${k._m==='day'?`<input type="number" min="1" data-f="dayNo" value="${k._n||1}" enterkeyhint="next">`:`<input type="date" data-f="startDate" value="${esc(k._base||k.startDate||'')}" enterkeyhint="next">`}</label>
 <label class="kc-time"><span class="lbl-row">Study time (NPT)</span><input type="time" data-f="studyTime" value="${esc(k.studyTime||'')}" enterkeyhint="next"></label>
 <div class="k-act">
 <button class="btn k7m${winLive?' live':''}" data-a="win7" title="Activate fresh 7-minute login window from right now">+7m</button>
@@ -235,7 +249,7 @@ function renderKeys(){
 }
 $('#ktplDate').oninput=e=>{ktpl.date=e.target.value;persist()};
 $('#ktplTime').oninput=e=>{ktpl.time=e.target.value;persist()};
-$('#ktplAll').onclick=()=>{if(keys.length&&confirm('Set Start Date & Study Time of every key to the default?')){keys.forEach(k=>{k.startDate=ktpl.date;k.studyTime=ktpl.time});touch();renderKeys()}};
+$('#ktplAll').onclick=()=>{if(keys.length&&confirm('Set Start Date & Study Time of every key to the default?')){keys.forEach(k=>{k._n=1;k._base=ktpl.date;k.startDate=ktpl.date;k.studyTime=ktpl.time});touch();renderKeys()}};
 function addKey(){const i=$('#kadd'),c=i.value.trim();if(!c)return;keys.unshift(newKey(c));i.value='';touch();renderKeys();i.focus()}
 $('#kadd').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addKey()}});
 $('#kaddb').onclick=addKey;$('#krand').onclick=()=>{$('#kadd').value=rand();addKey()};
@@ -245,7 +259,15 @@ $('#klist').addEventListener('input',e=>{
   const v=e.target.value;
   if(f==='expires')keys[c.dataset.i][f]=lToExp(v);
   else if(f==='code')keys[c.dataset.i][f]=v.trim();
-  else if(f==='startDate'||f==='studyTime'){keys[c.dataset.i][f]=v;if(f==='startDate'){const dw=c.querySelector('.dow');if(dw)dw.textContent=dow(v)}}
+  else if(f==='studyTime')keys[c.dataset.i][f]=v;
+  else if(f==='startDate'||f==='dayNo'){
+    const k=keys[c.dataset.i];
+    if(f==='startDate')k._base=v;else k._n=Math.max(1,parseInt(v)||1);
+    k._base=k._base||k.startDate;k._n=k._n||1;
+    k.startDate=calcStart(k._base,k._n);
+    const dw=c.querySelector('.dow');if(dw)dw.textContent=dow(k._base);
+    const ef=c.querySelector('.eff');if(ef)ef.textContent=k._n>1?'→ '+k.startDate:'';
+  }
   else keys[c.dataset.i][f]=toISO(v);
   if(f==='window_start'&&v){const end=fmtL(new Date(Date.parse(v+':00Z')+7*60000));keys[c.dataset.i].window_end=toISO(end);const we=c.querySelector('[data-f=window_end]');if(we)we.value=end}
   touch();
@@ -256,6 +278,12 @@ $('#klist').addEventListener('click',e=>{const b=e.target.closest('[data-a]'),c=
     k.window_start=toISO(s);k.window_end=toISO(end);
     touch();renderKeys();
     toast('7m window active until '+end.slice(11)+' NPT','ok');
+  }
+  if(b.dataset.a==='mode'){
+    k._m=k._m==='day'?'date':'day';
+    renderKeys();
+    document.querySelector(`#klist [data-i="${i}"] .kc-date input`)?.focus();
+    return;
   }
   if(b.dataset.a==='adv'){
     if(openKeys.has(k))openKeys.delete(k);else openKeys.add(k);
@@ -269,6 +297,7 @@ $('#klist').addEventListener('click',e=>{const b=e.target.closest('[data-a]'),c=
   if(b.dataset.a==='del'){keys.splice(i,1);touch();renderKeys();toast('Key deleted','',()=>{keys.splice(i,0,k);touch();renderKeys()})}});
 
 // ── COURSES (ORDERED SYLLABUS + HOLIDAYS) ──
+function reshift(){keys.forEach(k=>{if((k._n||1)>1&&k._base)k.startDate=calcStart(k._base,k._n)})}
 function renderHolidays(){
   holidays.sort();
   $('#hlist').innerHTML=holidays.map((h,i)=>`<span class="hchip">${esc(h)} · <span class="dow">${dow(h)}</span><button data-hi="${i}" title="Remove">✕</button></span>`).join('')||'<span class="mu">No extra holidays added.</span>';
@@ -278,11 +307,11 @@ $('#haddb').onclick=()=>{
   if(!v)return toast('Pick a holiday date first','error');
   if(dow(v)==='Sat')return toast('Saturdays are already skipped automatically','error');
   if(holidays.includes(v))return toast('Already in holiday list','error');
-  holidays.push(v);$('#hadd').value='';touch();renderHolidays();
+  holidays.push(v);$('#hadd').value='';reshift();touch();renderHolidays();
 };
 $('#hlist').addEventListener('click',e=>{
   const b=e.target.closest('[data-hi]');if(!b)return;
-  holidays.splice(+b.dataset.hi,1);touch();renderHolidays();
+  holidays.splice(+b.dataset.hi,1);reshift();touch();renderHolidays();
 });
 
 function dayCard(d,i){return `<div class="card dayc" data-i="${i}">
@@ -480,7 +509,7 @@ async function push(){
 }
 $('#push').onclick=push;
 $('#test').onclick=async()=>{try{const c=cfg(),r=await fetch(`https://api.github.com/repos/${c.o}/${c.r}`,{headers:{Authorization:`Bearer ${c.t}`}});toast(r.ok?'Connected ✓':'Failed: '+(await r.json()).message,r.ok?'ok':'error')}catch(e){toast(e.message,'error')}};
-$('#pull').onclick=async()=>{try{const c=cfg();if(dirty&&!confirm('Unpushed local changes will be replaced. Continue?'))return;
+$('#pull').onclick=$('#pullTop').onclick=async()=>{try{const c=cfg();if(dirty&&!confirm('Unpushed local changes will be replaced. Continue?'))return;
   const [m,cj]=await Promise.all([raw(c,'course/manifest.txt'),raw(c,'course/course.json')]);if(!m&&!cj)throw new Error('Nothing found on GitHub (private repo? raw CDN needs a public repo)');
   if(m){const u=unpackManifest(b64ToBytes(m.trim()));const o=decryptJSON(u.bBytes,c.k,u.sb);keys=o.keys||[]}
   if(cj){const parsed=JSON.parse(cj);holidays=parsed.holidays||[];days=parsed.lessons||[]}

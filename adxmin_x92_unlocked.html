@@ -169,7 +169,7 @@ let keys=J('sr_admin_licenses',[]),
     days=J('sr_admin_schedule',[]),
     holidays=J('sr_admin_holidays',[]),
     tpl=J('sr_admin_tpl',{len:90}),
-    ktpl=J('sr_admin_ktpl',{date:localToday(),time:'19:00'}),
+    ktpl=(()=>{const s=J('sr_admin_ktpl',{});return{date:localToday(),time:s.time||'19:00'}})(),
     dirty=J('sr_admin_dirty',false);
 
 // ── state / ui helpers ──
@@ -179,7 +179,7 @@ function persist(){
   localStorage.setItem('sr_admin_schedule',JSON.stringify(days));
   localStorage.setItem('sr_admin_holidays',JSON.stringify(holidays));
   localStorage.setItem('sr_admin_tpl',JSON.stringify(tpl));
-  localStorage.setItem('sr_admin_ktpl',JSON.stringify(ktpl));
+  localStorage.setItem('sr_admin_ktpl',JSON.stringify({time:ktpl.time}));
   localStorage.setItem('sr_admin_dirty',dirty);
   $('#dot').className='dot'+(dirty?' d':'');
 }
@@ -247,7 +247,7 @@ function renderKeys(){
 <label>Window end<input type="datetime-local" data-f="window_end" value="${fromISO(k.window_end)}" enterkeyhint="next"></label>
 </div></div>`}).join('')||'<div class="mu" style="text-align:center;padding:24px">No keys yet. Type one above.</div>';
 }
-$('#ktplDate').oninput=e=>{ktpl.date=e.target.value;persist()};
+$('#ktplDate').oninput=e=>{ktpl.date=e.target.value||localToday();persist()};
 $('#ktplTime').oninput=e=>{ktpl.time=e.target.value;persist()};
 $('#ktplAll').onclick=()=>{if(keys.length&&confirm('Set Start Date & Study Time of every key to the default?')){keys.forEach(k=>{k._n=1;k._base=ktpl.date;k.startDate=ktpl.date;k.studyTime=ktpl.time});touch();renderKeys()}};
 function addKey(){const i=$('#kadd'),c=i.value.trim();if(!c)return;keys.unshift(newKey(c));i.value='';touch();renderKeys();i.focus()}

@@ -746,6 +746,43 @@ body {
   .ctrl-circle .material-symbols-outlined { font-size: 56px !important; }
   #hand-notif, #toast { bottom: 164px !important; }
 }
+/* ═══ Desktop-mode gate: animated hand guide (6s loop) ═══ */
+.dm-anim-stage{position:relative;width:100%;height:178px;background:#0b0c0e;border:1px solid var(--border);border-radius:16px;overflow:hidden;text-align:left;user-select:none}
+.dm-browser-bar{height:38px;background:#1f2126;border-bottom:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 14px}
+.dm-url-pill{background:#121316;color:var(--text2);font-size:11px;padding:4px 12px;border-radius:99px;letter-spacing:.2px}
+.dm-dots-btn{position:relative;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:16px;animation:dmDotsPulse 6s infinite}
+.dm-tap-ring{position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--accent);opacity:0;animation:dmTapRipple 6s infinite}
+.dm-menu-card{position:absolute;top:34px;right:10px;width:188px;height:124px;overflow:hidden;background:#25272d;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px;box-shadow:0 12px 28px rgba(0,0,0,.75);transform-origin:top right;animation:dmMenuOpen 6s infinite}
+.dm-menu-list{animation:dmListScroll 6s infinite}
+.dm-menu-item{height:26px;font-size:11px;color:var(--text2);padding:0 10px;border-radius:8px;display:flex;align-items:center;justify-content:space-between;opacity:.5}
+.dm-menu-item.target{opacity:1;color:#fff;font-weight:600;animation:dmRowHighlight 6s infinite}
+.dm-checkbox{width:16px;height:16px;border-radius:4px;border:2px solid #8e9297;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;animation:dmCheckFill 6s infinite}
+.dm-hand{position:absolute;right:11px;top:20px;font-size:26px;line-height:1;z-index:5;pointer-events:none;filter:drop-shadow(0 3px 5px rgba(0,0,0,.7));animation:dmHandMove 6s infinite}
+.dm-steps{display:flex;flex-direction:column;gap:8px;text-align:left;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:12px 14px;font-size:13.5px;color:var(--text)}
+.dm-step-row{display:flex;align-items:center;gap:10px}
+.dm-step-num{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+@keyframes dmHandMove{
+ 0%{opacity:0;transform:translate(10px,60px) scale(1)}
+ 6%{opacity:1;transform:translate(0,12px) scale(1)}
+ 11%{transform:translate(0,0) scale(1)}
+ 14%{transform:translate(0,0) scale(.82)}
+ 17%{transform:translate(0,0) scale(1)}
+ 25%{transform:translate(-80px,90px) scale(1)}
+ 28%{transform:translate(-80px,90px) scale(.88)}
+ 42%{transform:translate(-80px,35px) scale(.88)}
+ 46%{transform:translate(-80px,35px) scale(1)}
+ 54%{transform:translate(-10px,115px) scale(1)}
+ 58%{transform:translate(-10px,115px) scale(.8)}
+ 62%{transform:translate(-10px,115px) scale(1)}
+ 88%{opacity:1;transform:translate(-10px,115px) scale(1)}
+ 94%,100%{opacity:0;transform:translate(-10px,115px) scale(1)}
+}
+@keyframes dmDotsPulse{0%,10%,20%,100%{background:transparent}13%,17%{background:rgba(8,102,255,.4)}}
+@keyframes dmTapRipple{0%,11%{opacity:0;transform:scale(.7)}14%{opacity:1;transform:scale(1.1)}22%,100%{opacity:0;transform:scale(1.5)}}
+@keyframes dmMenuOpen{0%,16%{opacity:0;transform:scale(.85)}22%,88%{opacity:1;transform:scale(1)}95%,100%{opacity:0;transform:scale(.92)}}
+@keyframes dmListScroll{0%,28%{transform:translateY(0)}42%,94%{transform:translateY(-100px)}100%{transform:translateY(0)}}
+@keyframes dmRowHighlight{0%,57%{background:transparent}62%,88%{background:rgba(8,102,255,.25)}95%,100%{background:transparent}}
+@keyframes dmCheckFill{0%,58%{background:transparent;border-color:#8e9297;color:transparent}62%,88%{background:#22c55e;border-color:#22c55e;color:#fff}95%,100%{background:transparent;border-color:#8e9297;color:transparent}}
 </style>
 </head>
 <body>
@@ -762,22 +799,37 @@ body {
     text-align: center; display: flex; flex-direction: column; gap: 18px;
     box-shadow: 0 20px 50px rgba(0,0,0,0.75);
   ">
-    <div style="
-      width: 60px; height: 60px; border-radius: 50%; margin: 0 auto;
-      background: rgba(8, 102, 255, 0.15); color: var(--accent);
-      display: flex; align-items: center; justify-content: center;
-    ">
-      <span class="material-symbols-outlined" style="font-size: 32px;">hd</span>
-    </div>
-
-    <h2 id="dmg-title" style="font-size: 20px; font-weight: 700; color: var(--text);">
-      Full HD मा हेर्न Desktop Mode On गर्नुहोस्
+    <h2 id="dmg-title" style="font-size: 19px; font-weight: 700; color: var(--text); line-height: 1.35;">
+      Full HD मा हेर्न Desktop Site ON गर्नुहोस्
     </h2>
 
-    <p id="dmg-desc" style="font-size: 14px; color: var(--text2); line-height: 1.6;">
-      मोबाइल View Ma भिडियो धमिलो (Blurry) देखिन्छ।<br><br>
-      Full HD मा क्लास हेर्न माथिको 3 Dots <strong style="color:#fff;">⋮</strong> थिचेर <strong style="color:#fff;">Desktop site</strong> अन गर्नुहोस्।
-    </p>
+    <!-- Animated guide: hidden automatically for in-app browsers (see edit 5) -->
+    <div class="dm-anim-stage" id="dmg-anim-box">
+      <div class="dm-browser-bar">
+        <span class="dm-url-pill">🔒 live.thesrzone.com</span>
+        <div class="dm-dots-btn">⋮<span class="dm-tap-ring"></span></div>
+      </div>
+      <div class="dm-menu-card">
+        <div class="dm-menu-list">
+          <div class="dm-menu-item">New tab</div>
+          <div class="dm-menu-item">New incognito tab</div>
+          <div class="dm-menu-item">History</div>
+          <div class="dm-menu-item">Downloads</div>
+          <div class="dm-menu-item">Bookmarks</div>
+          <div class="dm-menu-item">Share...</div>
+          <div class="dm-menu-item">Find in page</div>
+          <div class="dm-menu-item target"><span>Desktop site</span><span class="dm-checkbox">✓</span></div>
+          <div class="dm-menu-item">Settings</div>
+        </div>
+      </div>
+      <div class="dm-hand" aria-hidden="true">👆</div>
+    </div>
+
+    <div id="dmg-desc" class="dm-steps">
+      <div class="dm-step-row"><span class="dm-step-num">1</span><span>माथि दायाँ कुनामा रहेको <strong>⋮ (3 Dots)</strong> थिच्नुहोस्</span></div>
+      <div class="dm-step-row"><span class="dm-step-num">2</span><span>मेनु <strong>तल स्क्रोल</strong> गर्नुहोस् (औंलाले माथि तान्नुहोस्)</span></div>
+      <div class="dm-step-row"><span class="dm-step-num">3</span><span><strong>Desktop site ☑</strong> मा टिक लगाउनुहोस्</span></div>
+    </div>
 
     <button id="dmg-copy-btn" style="
       display: none; width: 100%; background: var(--accent); color: #fff;
@@ -790,7 +842,7 @@ body {
     </button>
 
     <button id="dmg-bypass-btn" style="
-      margin-top: 4px; background: none; border: none;
+      display: none; margin-top: 4px; background: none; border: none;
       color: var(--text2); font-size: 14px; text-decoration: underline;
       cursor: pointer; opacity: 0.75; line-height: 1.4;
     ">
@@ -1993,7 +2045,7 @@ function userInitiatedPlay() {
 }
 
 // ── Refresh tip: shown 15s into playback (Desktop Mode only, max 3 sessions) ──
-const TIP_COUNT = 'srzone_tip_n', TIP_MAX = 3;
+const TIP_COUNT = 'srzone_tip_n', TIP_MAX = 5;
 let refreshTipDone = false, refreshTipHideTimer = null;
 
 function hideRefreshTip() {
@@ -2412,32 +2464,42 @@ function msToClock(ms) {
 }
 
 // ── Full-Screen Desktop Mode Overlay ─────────────────────────
+function isDesktopModeActive() {
+  const ua = navigator.userAgent || '';
+  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)
+    || (navigator.userAgentData && navigator.userAgentData.mobile === true);
+  // Catches Firefox Android, Xiaomi/Oppo, etc. that widen viewport without changing UA
+  const isDesktopPortrait = window.innerWidth >= 769 && window.innerHeight >= window.innerWidth;
+  return !isMobileUA || isDesktopPortrait;
+}
+
 function checkDesktopMode() {
   const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const ua = navigator.userAgent || '';
 
-  // True if browser is still sending a mobile User-Agent / Client Hint
-  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)
-    || (navigator.userAgentData && navigator.userAgentData.mobile === true);
-
-  // Only show on touch phones/tablets that do NOT have Desktop Mode enabled yet
-  if (!isTouch || !isCoarse || !isMobileUA) return;
+  if (!isTouch || !isCoarse || isDesktopModeActive()) return;
 
   const gate = document.getElementById('desktop-mode-gate');
   const titleEl = document.getElementById('dmg-title');
   const descEl = document.getElementById('dmg-desc');
+  const animBox = document.getElementById('dmg-anim-box');
   const copyBtn = document.getElementById('dmg-copy-btn');
   const copyLabel = document.getElementById('dmg-copy-label');
   const bypassBtn = document.getElementById('dmg-bypass-btn');
   if (!gate || !titleEl || !descEl) return;
 
-  // Detect WhatsApp / Facebook / Instagram in-app browsers (which lack a Desktop Mode toggle)
   const isInApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+
   if (isInApp) {
+    // Hard block in-app browsers (no bypass button after 10s)
     titleEl.textContent = 'Full HD मा हेर्न Chrome / Safari खोल्नुहोस्';
+    if (animBox) animBox.style.display = 'none';
+    descEl.classList.remove('dm-steps');
+    descEl.style.cssText = 'font-size:14px;color:var(--text2);line-height:1.6;';
     descEl.innerHTML = `
-      WhatsApp भित्रबाट HD चल्दैन।<br><br>
+      WhatsApp / Messenger भित्रबाट HD चल्दैन।<br><br>
       माथिको <strong style="color:#fff;">⋮</strong> थिचेर <strong style="color:#fff;">Open in Chrome / Safari</strong> गर्नुहोस्, अनि <strong style="color:#fff;">Desktop site</strong> ON गर्नुहोस्।
     `;
     if (copyBtn) {
@@ -2447,20 +2509,39 @@ function checkDesktopMode() {
         if (copyLabel) copyLabel.textContent = 'Link Copied! Chrome/Safari मा Paste गर्नुहोस्';
       });
     }
+  } else {
+    if (isIOS) {
+      if (animBox) animBox.style.display = 'none';
+      descEl.innerHTML = `
+        <div class="dm-step-row"><span class="dm-step-num">1</span><span>Safari को <strong>aA</strong> (वा <strong>•••</strong>) आइकन थिच्नुहोस्</span></div>
+        <div class="dm-step-row"><span class="dm-step-num">2</span><span><strong>Request Desktop Website</strong> थिच्नुहोस्</span></div>
+      `;
+    }
+    if (bypassBtn) {
+      bypassBtn.textContent = 'मैले Desktop site ON गरिसकें, भित्र जानुहोस् →';
+      setTimeout(() => {
+        if (gate.style.display !== 'none') bypassBtn.style.display = 'inline-block';
+      }, 10000);
+    }
   }
 
   gate.style.display = 'flex';
-  bypassBtn?.addEventListener('click', () => {
-    gate.style.display = 'none';
-    const reminder = document.getElementById('desktop-mode-reminder');
-    const rText = document.getElementById('dmr-text');
-    if (reminder) {
-      if (isInApp && rText) {
-        rText.innerHTML = `<strong style="color: #fff;">भिडियो धमिलो देखियो?</strong> <strong style="color: #fff;">⋮</strong> थिचेर <strong style="color: #fff;">Open in Chrome / Safari</strong> अनि <strong style="color: #fff;">Desktop site</strong> अन गर्नुहोस्।`;
-      }
-      reminder.style.display = 'flex';
+
+  // Auto-dismiss if browser switches to Desktop Mode without reloading
+  const onResizeCheck = () => {
+    if (isDesktopModeActive()) {
+      gate.style.display = 'none';
+      window.removeEventListener('resize', onResizeCheck);
     }
-  });
+  };
+  window.addEventListener('resize', onResizeCheck);
+
+bypassBtn?.addEventListener('click', () => {
+  window.removeEventListener('resize', onResizeCheck);
+  gate.style.display = 'none';
+  const reminder = document.getElementById('desktop-mode-reminder');
+  if (reminder) reminder.style.display = 'flex';
+});
 
   document.getElementById('dmr-close')?.addEventListener('click', () => {
     const reminder = document.getElementById('desktop-mode-reminder');

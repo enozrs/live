@@ -11,18 +11,22 @@
 <link rel="dns-prefetch" href="https://www.youtube.com">
 
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=call_end,chat,check_circle,content_copy,delete,event_busy,event_upcoming,fullscreen,fullscreen_exit,hd,login,mic,mic_off,pan_tool,play_arrow,refresh,rocket_launch,schedule,send,support_agent,videocam,videocam_off,volume_up,workspace_premium&display=block" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=arrow_back,call_end,chat,check_circle,content_copy,delete,event_busy,event_upcoming,forward_10,fullscreen,fullscreen_exit,hd,history,login,mic,mic_off,pan_tool,pause,play_arrow,refresh,replay_10,rocket_launch,schedule,send,support_agent,videocam,videocam_off,volume_up,workspace_premium&display=block" rel="stylesheet" />
 
 <!--
   V5 Changes:
   
-   Multiple Class Slots handled now. - personal paced classes by default, along with delete license when needed. 
+  Strict Design Instruction: While writing code or doing changes, always keep the resources usage minimal as this code is meant to run on the low end mobile devices that Nepali Parents and students typically can afford. 
+
+  Added Rich Controls Recorded Playback viewing feature, but with same large canvas for HD quality viewing and custom controls for handling the play pause. 
+  Replaced custom teardown code with location.reload() for clean state with less code. 
+  Multiple Class Slots handled now. - personal paced classes by default, along with delete license when needed. 
   Chat will be destroyed on fullscreen or 30s of idleness to save resources 
   material icons only needed will be fetched, saving 300kb+ of useless network fetch
   Skeleton Chat Loading for better UX
   Chat modal 2 options is a ux friction, so reduced it to single step now. 
   YouTube chat in mobile devices does not let users send the message for 10 seconds or so ( or without hiding and showing the live chat iframe ) to send message. Cause is UI Lag, Bug fixed ! 
-Nepali language guide for desktop site mode. 
+  Nepali language guide for desktop site mode. 
 
   Made sound play button persistent so in ios safari, blocked autoplay also gets to play. 
   Viewport larger does not work at all (tested), only desktop mode does, so used that instead for higher quality.
@@ -158,18 +162,7 @@ body {
 }
 
 @media (pointer: coarse) and (min-width: 769px) {
-  #floating-actions {
-    display: flex !important;
-    bottom: 24px !important;
-    left: 24px !important;
-    right: 24px !important;
-  }
-  .float-pill {
-    padding: 14px 22px !important;
-    font-size: 18px !important;
-    gap: 8px !important;
-  }
-  .float-pill .material-symbols-outlined { font-size: 24px !important; }
+  #floating-actions { display: flex !important; }
 }
 
 /* Hide floating bar when actually in fullscreen */
@@ -198,7 +191,7 @@ body {
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center; padding: 0 16px; gap: 12px; z-index: 10;
 }
-.tb-title { font-size: 15px; font-weight: 500; }
+.tb-title { font-size: 15px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-sep { flex: 1; }
 .tb-chip {
   display: flex; align-items: center; gap: 6px;
@@ -364,8 +357,6 @@ body {
 @keyframes skShimmer { 100% { transform: translateX(100%); } }
 
 @media (pointer: coarse) and (min-width: 769px) {
-  .talk-teacher-btn { font-size: 19px; padding: 9px 18px; gap: 8px; }
-  .talk-teacher-btn .material-symbols-outlined { font-size: 22px; }
   .chat-loader { padding: 28px 24px; }
   .sk-list { gap: 28px; }
   .sk-row { gap: 18px; }
@@ -421,33 +412,13 @@ body {
 
 /* Simulated Desktop Mode on touch phones/tablets (~980px zoomed-out layout) */
 @media (pointer: coarse) and (min-width: 769px) {
-  #topbar { height: 68px; padding: 0 24px; }
-  .tb-title { font-size: 20px; }
-  .tb-chip { font-size: 16px; padding: 6px 14px; }
-  #main { height: calc(100dvh - 68px); }
-
-  #teacher-tile { width: 150px; height: 90px; top: 16px; right: 16px; }
-  .tile-avatar { width: 40px; height: 40px; font-size: 16px; }
-  .tile-name { font-size: 13px; }
-
   #bottom-bar { height: 112px; gap: 18px; padding: 0 24px; z-index: 110; }
   .ctrl-circle { width: 72px; height: 72px; }
   .cc-leave { width: 96px; border-radius: 48px; }
   .ctrl-circle .material-symbols-outlined { font-size: 32px; }
 
-  #sync-btn {
-    padding: 32px 72px;
-    font-size: 40px;
-    margin-top: 24px;
-  }
-  #sync-btn .material-symbols-outlined {
-    font-size: 40px !important;
-  }
-
   /* Enlarged Ask Teacher modal for desktop-mode phones/tablets */
-  #ask-teacher-modal {
-    padding-top: 15vh !important;
-  }
+  #ask-teacher-modal { padding-top: 15vh !important; }
   .modal-box {
     width: 880px;
     max-width: 92vw;
@@ -456,15 +427,8 @@ body {
     padding: 52px 44px;
     border-radius: 34px;
   }
-  #ask-teacher-modal .modal-box h3 {
-    font-size: 46px !important;
-    margin-bottom: 18px !important;
-  }
-  #ask-teacher-modal .modal-box p {
-    font-size: 30px !important;
-    margin-bottom: 28px !important;
-    line-height: 1.5 !important;
-  }
+  #ask-teacher-modal .modal-box h3 { font-size: 46px !important; margin-bottom: 18px !important; }
+  #ask-teacher-modal .modal-box p { font-size: 30px !important; margin-bottom: 28px !important; line-height: 1.5 !important; }
   #teacher-question {
     font-size: 34px !important;
     height: 240px !important;
@@ -472,21 +436,11 @@ body {
     border-width: 3px !important;
     border-radius: 20px !important;
   }
-  #ask-teacher-modal .modal-box > div:last-child {
-    gap: 20px !important;
-    margin-top: 32px !important;
-  }
+  #ask-teacher-modal .modal-box > div:last-child { gap: 20px !important; margin-top: 32px !important; }
   #btn-teacher-cancel,
-  #btn-teacher-send {
-    padding: 30px !important;
-    font-size: 34px !important;
-  }
-  #btn-teacher-send .material-symbols-outlined {
-    font-size: 38px !important;
-  }
-  #sound-pill { padding: 20px 36px !important; font-size: 22px !important; }
-  #toast { font-size: 18px; padding: 14px 24px; bottom: 130px; }
-  #hand-notif { font-size: 18px; padding: 14px 20px; bottom: 130px; }
+  #btn-teacher-send { padding: 30px !important; font-size: 34px !important; }
+  #btn-teacher-send .material-symbols-outlined { font-size: 38px !important; }
+  #toast, #hand-notif { bottom: 130px; }
 }
 
 /* Portrait phone in simulated Desktop Mode */
@@ -607,12 +561,11 @@ body {
   .gate-error { font-size: 34px; }
   .gate-note { font-size: 28px; }
 
-  /* Tap-to-join overlay + live dot */
+  /* Tap-to-join overlay */
   #play-prompt-inner { padding: 48px 64px; gap: 24px; border-radius: 28px; }
   #play-prompt-inner p { font-size: 28px !important; }
   .play-icon { width: 110px; height: 110px; }
   .play-icon .material-symbols-outlined { font-size: 56px; }
-  .live-dot { width: 12px; height: 12px; }
 }
 
 /* Landscape phones: scale back down so nothing overflows ~440px height */
@@ -783,6 +736,220 @@ body {
 @keyframes dmListScroll{0%,28%{transform:translateY(0)}42%,94%{transform:translateY(-100px)}100%{transform:translateY(0)}}
 @keyframes dmRowHighlight{0%,57%{background:transparent}62%,88%{background:rgba(8,102,255,.25)}95%,100%{background:transparent}}
 @keyframes dmCheckFill{0%,58%{background:transparent;border-color:#8e9297;color:transparent}62%,88%{background:#22c55e;border-color:#22c55e;color:#fff}95%,100%{background:transparent;border-color:#8e9297;color:transparent}}
+
+/* ═══ Recorded Classes & Custom Playback Strip ═══ */
+#past-classes-btn {
+  background: var(--accent); color: #fff;
+  border: none; border-radius: 999px;
+  padding: 12px 28px; font-family: inherit;
+  font-size: 15px; font-weight: 600; cursor: pointer;
+  transition: all 0.2s;
+}
+#past-classes-btn:hover { background: var(--accent-hover); }
+
+#past-classes-modal {
+  display: none;
+  opacity: 1;
+  transition: none;
+}
+#past-classes-modal.active {
+  display: flex;
+}
+#past-classes-modal .modal-box {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0;
+  overflow: hidden;
+  transform: none;
+  transition: none;
+}
+.past-modal-head {
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0;
+}
+.past-modal-head h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+.past-close-btn {
+  width: 30px; height: 30px; border-radius: 50%; border: none;
+  background: rgba(255, 255, 255, 0.1); color: var(--text2);
+  font-size: 14px; font-weight: 600; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+#past-classes-list {
+  overflow-y: auto; display: flex; flex-direction: column;
+  gap: 10px; padding: 14px 16px 18px;
+  contain: content; overscroll-behavior: contain;
+}
+.past-item {
+  width: 100%; background: #222429;
+  border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px;
+  padding: 14px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  color: var(--text); font-family: inherit; text-align: left; cursor: pointer;
+}
+.past-item:active { background: #2c2f36; }
+.past-item.is-active {
+  background: rgba(8, 102, 255, 0.12);
+  border-color: rgba(8, 102, 255, 0.45);
+}
+.past-item-meta {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.past-day-badge {
+  background: rgba(255, 255, 255, 0.08); color: var(--text);
+  font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.past-item.is-active .past-day-badge {
+  background: var(--accent); color: #fff;
+}
+.past-item-status {
+  font-size: 11px; color: #60a5fa; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.past-item-title {
+  font-size: 15px; font-weight: 600; line-height: 1.38; margin-top: 6px;
+}
+.past-play-circle {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.1); color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+}
+.past-item.is-active .past-play-circle { background: var(--accent); color: #fff; }
+
+.chip-rec { background: rgba(8, 102, 255, 0.16); border: 1px solid rgba(8, 102, 255, 0.4); color: #60a5fa; flex-shrink: 0; }
+#rec-top-pills {
+  position: absolute; top: 12px; left: 12px; right: 12px; z-index: 12;
+  display: none; align-items: center; gap: 8px; flex-wrap: wrap;
+  pointer-events: none;
+}
+#rec-top-pills button { pointer-events: auto; }
+.tb-exit-rec {
+  background: rgba(26, 27, 30, 0.92); color: var(--text); border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 999px; padding: 8px 14px; font-family: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+}
+#rec-ask-btn {
+  background: rgba(20, 42, 30, 0.94);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+}
+.tb-live-alert {
+  background: #ef4444; color: #fff; border: none;
+  border-radius: 999px; padding: 8px 16px; font-family: inherit;
+  font-size: 13px; font-weight: 700; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(239, 68, 68, 0.55);
+}
+
+body.rec-mode #live-controls,
+body.rec-mode #live-chip,
+body.rec-mode #teacher-tile,
+body.rec-mode #floating-actions { display: none !important; }
+
+body.rec-mode #rec-controls,
+body.rec-mode #rec-chip,
+body.rec-mode #rec-top-pills { display: flex !important; }
+
+#video-col:fullscreen #exit-rec-btn,
+#video-col:-webkit-full-screen #exit-rec-btn,
+#video-col:fullscreen #rec-classes-btn,
+#video-col:-webkit-full-screen #rec-classes-btn,
+#video-col:fullscreen #rec-ask-btn,
+#video-col:-webkit-full-screen #rec-ask-btn { display: none !important; }
+
+body.rec-mode #bottom-bar {
+  height: auto !important;
+  padding: 10px 18px !important;
+  flex-direction: column;
+  gap: 6px !important;
+}
+#rec-controls {
+  width: 100%; max-width: 760px;
+  display: none; flex-direction: column; gap: 6px;
+}
+.rec-seek-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums;
+}
+#rec-seek {
+  flex: 1; accent-color: var(--accent); height: 28px; background: transparent; cursor: pointer;
+}
+.rec-btn-row {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+}
+.rec-speed-pill {
+  height: 44px; padding: 0 16px; border-radius: 999px;
+  background: rgba(8, 102, 255, 0.2); border: 1px solid rgba(8, 102, 255, 0.5);
+  color: #fff; font-family: inherit; font-size: 14px; font-weight: 700;
+  cursor: pointer; min-width: 64px;
+}
+
+/* Desktop Mode scaling for Past Classes & Recorded Controls */
+@media (pointer: coarse) and (min-width: 769px) {
+  #past-classes-btn { padding: 32px 72px; font-size: 40px; gap: 18px !important; }
+  #past-classes-btn .material-symbols-outlined { font-size: 46px !important; }
+  #past-classes-modal .modal-box { padding: 0 !important; width: 920px; }
+  .past-modal-head { padding: 36px 40px 30px; }
+  .past-modal-head h3 { font-size: 46px !important; }
+  .past-close-btn { width: 76px; height: 76px; font-size: 34px; }
+  #past-classes-list { gap: 22px; padding: 26px 32px 38px; }
+  .past-item { padding: 32px 34px; gap: 28px; border-radius: 26px; border-width: 2px; }
+  .past-item-meta { gap: 16px; }
+  .past-day-badge { font-size: 26px; padding: 7px 20px; }
+  .past-item-status { font-size: 26px; }
+  .past-item-title { font-size: 38px; line-height: 1.38; margin-top: 14px; }
+  .past-play-circle { width: 92px; height: 92px; }
+  .past-play-circle svg { width: 38px; height: 38px; }
+
+  #rec-top-pills { top: 24px; left: 24px; right: 24px; gap: 16px; }
+  .tb-exit-rec { font-size: 28px; padding: 16px 30px; gap: 10px; }
+  .tb-exit-rec .material-symbols-outlined { font-size: 34px; }
+  .tb-live-alert { font-size: 28px; padding: 16px 30px; gap: 12px; }
+
+  body.rec-mode #bottom-bar { padding: 20px 36px !important; gap: 14px !important; }
+  #rec-controls { max-width: 100%; gap: 14px; }
+  .rec-seek-row { font-size: 28px; gap: 18px; }
+  #rec-seek { height: 48px; }
+  .rec-btn-row { gap: 26px; }
+  .rec-speed-pill { height: 92px; padding: 0 34px; font-size: 34px; min-width: 132px; border-width: 3px; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 650px) {
+  #past-classes-btn { padding: 12px 32px; font-size: 18px; }
+  #past-classes-btn .material-symbols-outlined { font-size: 22px !important; }
+  #past-classes-modal .modal-box { padding: 0 !important; width: 640px; }
+  .past-modal-head { padding: 14px 20px 12px; }
+  .past-modal-head h3 { font-size: 22px !important; }
+  .past-close-btn { width: 36px; height: 36px; font-size: 16px; }
+  #past-classes-list { gap: 10px; padding: 12px 16px 16px; }
+  .past-item { padding: 14px 18px; gap: 14px; border-radius: 14px; border-width: 1px; }
+  .past-item-meta { gap: 8px; }
+  .past-day-badge { font-size: 12px; padding: 3px 10px; }
+  .past-item-status { font-size: 12px; }
+  .past-item-title { font-size: 17px; margin-top: 6px; }
+  .past-play-circle { width: 42px; height: 42px; }
+  .past-play-circle svg { width: 18px; height: 18px; }
+
+  body.rec-mode #bottom-bar {
+    width: min(92vw, 720px) !important;
+    height: auto !important;
+    padding: 10px 20px !important;
+    border-radius: 24px !important;
+  }
+  body.rec-mode #rec-controls .ctrl-circle {
+    width: 48px !important;
+    height: 48px !important;
+  }
+  body.rec-mode #rec-controls .ctrl-circle .material-symbols-outlined {
+    font-size: 24px !important;
+  }
+  .rec-seek-row { font-size: 14px; }
+  #rec-seek { height: 24px; }
+  .rec-speed-pill { height: 48px; padding: 0 18px; font-size: 16px; min-width: 72px; }
+}
 </style>
 </head>
 <body>
@@ -898,16 +1065,20 @@ body {
   <button id="sync-btn" style="align-items:center; justify-content:center; gap:8px;">
     <span class="material-symbols-outlined" style="font-size:20px;">login</span> Enter Classroom
   </button>
+  <button id="past-classes-btn" style="display:none; align-items:center; justify-content:center; gap:8px;">
+    <span class="material-symbols-outlined" style="font-size:20px;">history</span> Recorded Classes
+  </button>
   <div id="student-count-status"></div>
 </div>
 
 <div id="topbar" style="display:none">
   <div class="tb-title" id="tb-title">SR Zone</div>
   <div class="tb-sep"></div>
-  <div class="tb-chip chip-live">
+  <div class="tb-chip chip-live" id="live-chip">
     <div class="live-dot"></div>
     <span id="live-count"> --</span>
   </div>
+  <div class="tb-chip chip-rec" id="rec-chip" style="display:none;">REC</div>
 </div>
 
 <div id="main" style="display:none">
@@ -957,6 +1128,21 @@ body {
           <span class="material-symbols-outlined">fullscreen</span> Fullscreen
         </button>
       </div>
+      <div id="rec-top-pills">
+        <button id="exit-rec-btn" class="tb-exit-rec">
+          <span class="material-symbols-outlined">arrow_back</span> Exit
+        </button>
+        <button id="rec-classes-btn" class="tb-exit-rec">
+          <span class="material-symbols-outlined">history</span> Classes
+        </button>
+        <button id="rec-ask-btn" class="talk-teacher-btn">
+          <span class="material-symbols-outlined">support_agent</span> Ask Teacher
+        </button>
+        <button id="live-now-btn" class="tb-live-alert" style="display:none;">
+          <span class="live-dot" style="background:#fff;"></span> Join Live Class
+        </button>
+      </div>
+
       <div id="teacher-tile">
         <div class="tile-avatar">SR</div>
         <div class="tile-name">Teacher</div>
@@ -968,24 +1154,49 @@ body {
     </div>
 
     <div id="bottom-bar">
-      <button class="ctrl-circle cc-off" id="mic-btn">
-        <span class="material-symbols-outlined">mic_off</span>
-      </button>
-      <button class="ctrl-circle cc-off" id="cam-btn">
-        <span class="material-symbols-outlined">videocam_off</span>
-      </button>
-      <button class="ctrl-circle" id="hand-btn">
-        <span class="material-symbols-outlined">pan_tool</span>
-      </button>
-      <button class="ctrl-circle" id="chat-btn">
-        <span class="material-symbols-outlined">chat</span>
-      </button>
-      <button class="ctrl-circle" id="fs-btn">
-        <span class="material-symbols-outlined">fullscreen</span>
-      </button>
-      <button class="ctrl-circle cc-leave" id="btn-leave">
-        <span class="material-symbols-outlined">call_end</span>
-      </button>
+      <div id="live-controls" style="display:flex; align-items:center; gap:inherit;">
+        <button class="ctrl-circle cc-off" id="mic-btn">
+          <span class="material-symbols-outlined">mic_off</span>
+        </button>
+        <button class="ctrl-circle cc-off" id="cam-btn">
+          <span class="material-symbols-outlined">videocam_off</span>
+        </button>
+        <button class="ctrl-circle" id="hand-btn">
+          <span class="material-symbols-outlined">pan_tool</span>
+        </button>
+        <button class="ctrl-circle" id="chat-btn">
+          <span class="material-symbols-outlined">chat</span>
+        </button>
+        <button class="ctrl-circle" id="fs-btn">
+          <span class="material-symbols-outlined">fullscreen</span>
+        </button>
+        <button class="ctrl-circle cc-leave" id="btn-leave">
+          <span class="material-symbols-outlined">call_end</span>
+        </button>
+      </div>
+
+      <div id="rec-controls">
+        <div class="rec-seek-row">
+          <span id="rec-cur-time">00:00</span>
+          <input type="range" id="rec-seek" min="0" max="100" value="0" step="1" aria-label="Seek video" />
+          <span id="rec-dur-time">00:00</span>
+        </div>
+        <div class="rec-btn-row">
+          <button class="ctrl-circle" id="rec-rew-btn" title="Back 10s">
+            <span class="material-symbols-outlined">replay_10</span>
+          </button>
+          <button class="ctrl-circle" id="rec-play-btn" style="background:var(--accent);" title="Play / Pause">
+            <span class="material-symbols-outlined">pause</span>
+          </button>
+          <button class="ctrl-circle" id="rec-fwd-btn" title="Forward 10s">
+            <span class="material-symbols-outlined">forward_10</span>
+          </button>
+          <button class="rec-speed-pill" id="rec-speed-btn" title="Playback Speed">1x</button>
+          <button class="ctrl-circle" id="rec-fs-btn" title="Fullscreen">
+            <span class="material-symbols-outlined">fullscreen</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1033,6 +1244,16 @@ body {
         <span class="material-symbols-outlined" style="font-size:18px;">send</span> Send
       </button>
     </div>
+  </div>
+</div>
+
+<div id="past-classes-modal" class="modal-overlay">
+  <div class="modal-box" style="max-height:82vh; display:flex; flex-direction:column;">
+    <div class="past-modal-head">
+      <h3>Classes</h3>
+      <button id="btn-past-close" class="past-close-btn" aria-label="Close">✕</button>
+    </div>
+    <div id="past-classes-list"></div>
   </div>
 </div>
 
@@ -1113,7 +1334,10 @@ function showControls() {
   if (isMobile() && chatOpen) return;
   controlsVisible = true;
   document.getElementById('bottom-bar').style.display = 'flex';
-  
+  if (isRecordedMode && player && playerReady && typeof player.getPlayerState === 'function') {
+    if (player.getPlayerState() === 1) startRecTick();
+    else updateRecProgress();
+  }
   document.getElementById('tap-zone').style.display = 'none';
   clearTimeout(controlsTimeout);
   controlsTimeout = setTimeout(hideControls, 5000);
@@ -1122,6 +1346,7 @@ function showControls() {
 function hideControls() {
   if (chatOpen && !isMobile()) return;
   controlsVisible = false;
+  stopRecTick();
   document.getElementById('bottom-bar').style.display = 'none';
   
   
@@ -1597,11 +1822,31 @@ function handleRevocation(msg) {
 
 // ── Schedule Engine & Synced Clock (Unified NPT Engine) ───────
 let todayClass = null;
+let activeLesson = null;
+let allLessons = [];
+let unlockedLessonCount = 0;
+let isRecordedMode = false;
 let serverTimeOffset = 0; // serverMs - localMs
 let classStartTime = null;
 let classEndTime = null;
 let scheduleStatus = "loading"; // "not_started" | "holiday" | "active" | "completed" | "no_schedule"
 let scheduleSubText = "";
+
+function getPassedLessons() {
+  if (!allLessons.length) return [];
+  let count = unlockedLessonCount;
+  if (scheduleStatus === "active" && classEndTime && syncedNow() >= classEndTime) {
+    count = Math.min(allLessons.length, unlockedLessonCount + 1);
+  }
+  return allLessons.slice(0, count);
+}
+
+function updatePastClassesBtn(isLiveWindow) {
+  const btn = document.getElementById('past-classes-btn');
+  if (!btn) return;
+  const passed = getPassedLessons();
+  btn.style.display = (!isLiveWindow && passed.length > 0) ? 'flex' : 'none';
+}
 
 function syncedNow() {
   return new Date(Date.now() + serverTimeOffset);
@@ -1636,6 +1881,8 @@ function nptDateTime(y, m, d, hh, mm) {
 async function fetchSchedule() {
   let schedule = null;
   todayClass = null;
+  allLessons = [];
+  unlockedLessonCount = 0;
   classStartTime = null;
   classEndTime = null;
   scheduleStatus = "no_schedule";
@@ -1673,6 +1920,7 @@ async function fetchSchedule() {
   if (!schedule || !Array.isArray(schedule.lessons) || !session) return;
 
   const lessons = schedule.lessons;
+  allLessons = lessons;
   const holidaySet = new Set(schedule.holidays || []);
   const now = syncedNow();
   const today = getNptParts(now);
@@ -1687,19 +1935,7 @@ async function fetchSchedule() {
     return;
   }
 
-  // 2. Saturday or listed holiday
-  if (today.dow === 6) {
-    scheduleStatus = "holiday";
-    scheduleSubText = "Saturday is a weekly holiday. Your next class continues tomorrow!";
-    return;
-  }
-  if (holidaySet.has(today.ymd)) {
-    scheduleStatus = "holiday";
-    scheduleSubText = "Today is a scheduled holiday. Your next class resumes on the next study day!";
-    return;
-  }
-
-  // 3. Count non-Saturday, non-holiday study days elapsed since startDate
+  // Count non-Saturday, non-holiday study days elapsed prior to today
   let lessonIndex = 0;
   const todayUtc = parseYmdUtc(today.ymd);
   for (let cursor = parseYmdUtc(session.startDate); cursor < todayUtc; cursor += 86400000) {
@@ -1709,15 +1945,34 @@ async function fetchSchedule() {
     }
   }
 
+  // 2. Saturday or listed holiday
+  if (today.dow === 6) {
+    unlockedLessonCount = Math.min(lessonIndex, lessons.length);
+    scheduleStatus = "holiday";
+    scheduleSubText = "Saturday is a weekly holiday. Your next class continues tomorrow!";
+    return;
+  }
+  if (holidaySet.has(today.ymd)) {
+    unlockedLessonCount = Math.min(lessonIndex, lessons.length);
+    scheduleStatus = "holiday";
+    scheduleSubText = "Today is a scheduled holiday. Your next class resumes on the next study day!";
+    return;
+  }
+
+  // 3. All lessons completed
   if (lessonIndex >= lessons.length) {
+    unlockedLessonCount = lessons.length;
     scheduleStatus = "completed";
     scheduleSubText = "You have completed all scheduled classes in this course. 🎉";
     return;
   }
 
+  unlockedLessonCount = lessonIndex;
   todayClass = lessons[lessonIndex];
   scheduleStatus = "active";
-  document.getElementById('tb-title').textContent = todayClass.title;
+  if (!isRecordedMode) {
+    document.getElementById('tb-title').textContent = todayClass.title;
+  }
 
   classStartTime = nptDateTime(today.y, today.m, today.d, studyH, studyM);
   classEndTime = new Date(classStartTime.getTime() + (todayClass.length || 60) * 60000);
@@ -1738,20 +1993,18 @@ function launchApp() {
 function checkState() {
   const now = syncedNow();
 
+  // Fast path while watching a recorded class: alert immediately if live class starts
+  if (videoStarted && isRecordedMode) {
+    const liveBtn = document.getElementById('live-now-btn');
+    const isLiveNow = scheduleStatus === "active" && todayClass && classStartTime && classEndTime
+      && now >= classStartTime && now < classEndTime;
+    if (liveBtn) liveBtn.style.display = isLiveNow ? 'flex' : 'none';
+    return;
+  }
+
   // Fast path once inside the live classroom
   if (videoStarted) {
-    if (classEndTime && now >= classEndTime) {
-      clearInterval(statusTick);
-      stopStudentCountUpdater();
-      if (player && typeof player.stopVideo === 'function') {
-        try { player.stopVideo(); } catch {}
-      }
-      document.getElementById('main').style.display       = 'none';
-      document.getElementById('bottom-bar').style.display = 'none';
-      document.getElementById('sync-btn').style.display   = 'none';
-      showStatusScreen('check_circle', "Class has ended",
-        "Great session! See you tomorrow. 📚", false, 0);
-    }
+    if (classEndTime && now >= classEndTime) location.reload();
     return;
   }
 
@@ -1777,6 +2030,7 @@ function checkState() {
       0
     );
     document.getElementById('sync-btn').style.display = 'none';
+    updatePastClassesBtn(false);
     document.getElementById('student-count-status').style.display = 'none';
     document.getElementById('reset-key-btn').style.display = 'flex';
     return;
@@ -1792,6 +2046,7 @@ function checkState() {
     countEl.style.display = 'block';
     countEl.textContent = `👥 ${simulatedCount()} students are waiting`;
     document.getElementById('sync-btn').style.display = 'none';
+    updatePastClassesBtn(false);
     document.getElementById('reset-key-btn').style.display = 'flex';
 
     if (msLeft > 0 && msLeft < 1000) {
@@ -1801,6 +2056,7 @@ function checkState() {
   } else if (now >= classStartTime && now < classEndTime) {
     showStatusScreen('rocket_launch', "Class is Live!", "The session has started.", false, 0);
     document.getElementById('sync-btn').style.display = 'flex';
+    updatePastClassesBtn(true);
     document.getElementById('reset-key-btn').style.display = 'none';
     startStudentCountUpdater();
 
@@ -1808,6 +2064,7 @@ function checkState() {
     showStatusScreen('check_circle', "Class has ended",
       "Great session! See you tomorrow. 📚", false, 0);
     document.getElementById('sync-btn').style.display = 'none';
+    updatePastClassesBtn(false);
     document.getElementById('student-count-status').style.display = 'none';
     document.getElementById('reset-key-btn').style.display = 'flex';
     stopStudentCountUpdater();
@@ -1847,8 +2104,223 @@ function hideStatusScreen() {
 }
 
 // Manual fallback — if reload didn't fire on time (very slow device/network)
+const REC_SPEEDS = [1, 1.25, 1.5, 2];
+const REC_POS_KEY = 'srzone_rec_pos';
+let recSpeedIdx = 0;
+let recProgressTimer = null;
+let isScrubbingRec = false;
+
+function startRecTick() {
+  if (recProgressTimer || !isRecordedMode || !controlsVisible || document.hidden) return;
+  updateRecProgress();
+  recProgressTimer = setInterval(updateRecProgress, 1000);
+}
+
+function stopRecTick() {
+  clearInterval(recProgressTimer);
+  recProgressTimer = null;
+}
+
+function getAllSavedRecPos() {
+  try {
+    return _N_jsonParse.call(JSON, localStorage.getItem(REC_POS_KEY) || '{}') || {};
+  } catch { return {}; }
+}
+
+function getSavedRecPos(vid) {
+  const map = getAllSavedRecPos();
+  return Math.max(0, Math.floor(Number(map[vid]) || 0));
+}
+
+function saveRecPos(vid, sec) {
+  if (!vid) return;
+  try {
+    const map = _N_jsonParse.call(JSON, localStorage.getItem(REC_POS_KEY) || '{}');
+    delete map[vid];
+    if (sec > 5) {
+      map[vid] = Math.floor(sec); // re-inserted at the end = most recent
+      const keys = Object.keys(map);
+      if (keys.length > 30) delete map[keys[0]];
+    }
+    localStorage.setItem(REC_POS_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+let lastPastRenderSig = '';
+
+function openPastClassesModal() {
+  if (isRecordedMode) persistRecordedProgress();
+  const modalEl = document.getElementById('past-classes-modal');
+  const listEl = document.getElementById('past-classes-list');
+  const passed = getPassedLessons();
+  if (!modalEl || !listEl || !passed.length) return;
+
+  const posMap = getAllSavedRecPos();
+  const currentVid = isRecordedMode ? (activeLesson?.videoId || '') : '';
+  const renderSig = `${passed.length}|${currentVid}|${JSON.stringify(posMap)}`;
+
+  if (renderSig !== lastPastRenderSig) {
+    lastPastRenderSig = renderSig;
+    const frag = document.createDocumentFragment();
+
+    for (let i = passed.length - 1; i >= 0; i--) {
+      const lesson = passed[i];
+      const dayNum = i + 1;
+      const isCurrent = currentVid === lesson.videoId;
+      const savedSec = Math.max(0, Math.floor(Number(posMap[lesson.videoId]) || 0));
+      const hasResume = !isCurrent && savedSec > 10;
+
+      const btn = document.createElement('button');
+      btn.className = 'past-item' + (isCurrent || hasResume ? ' is-active' : '');
+
+      const left = document.createElement('div');
+      left.style.minWidth = '0';
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'past-item-meta';
+
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'past-day-badge';
+      badgeEl.textContent = `Day ${dayNum}`;
+      metaEl.appendChild(badgeEl);
+
+      if (isCurrent || hasResume) {
+        const statusEl = document.createElement('span');
+        statusEl.className = 'past-item-status';
+        statusEl.textContent = isCurrent ? '• Playing' : `• Resume ${formatVideoTime(savedSec)}`;
+        metaEl.appendChild(statusEl);
+      }
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'past-item-title';
+      titleEl.textContent = lesson.title;
+      left.append(metaEl, titleEl);
+
+      const right = document.createElement('div');
+      right.className = 'past-play-circle';
+      right.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.86-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>`;
+
+      btn.append(left, right);
+      btn.addEventListener('click', () => {
+        modalEl.classList.remove('active');
+        startRecordedClass(lesson, dayNum);
+      });
+      frag.appendChild(btn);
+    }
+
+    listEl.innerHTML = '';
+    listEl.appendChild(frag);
+  }
+
+  modalEl.classList.add('active');
+}
+
+function startRecordedClass(lesson, dayNum) {
+  if (!lesson || !lesson.videoId) {
+    showToast("Error: Recording unavailable.");
+    return;
+  }
+  if (videoStarted && isRecordedMode && activeLesson?.videoId === lesson.videoId) {
+    showControls();
+    return;
+  }
+  if (videoStarted) {
+    persistRecordedProgress();
+  }
+
+  document.getElementById('main').style.display = 'flex';
+  clearInterval(statusTick);
+  statusTick = setInterval(checkState, 2000);
+
+  isRecordedMode = true;
+  document.body.classList.add('rec-mode');
+  document.querySelector('#play-prompt-inner p').textContent = 'Tap to play recording';
+
+  recSpeedIdx = 0;
+  const speedBtn = document.getElementById('rec-speed-btn');
+  if (speedBtn) speedBtn.textContent = '1x';
+
+  const resumeSec = getSavedRecPos(lesson.videoId);
+  const totalSec = (lesson.length || 60) * 60;
+  document.getElementById('rec-seek').max = totalSec;
+  document.getElementById('rec-seek').value = resumeSec;
+  document.getElementById('rec-cur-time').textContent = formatVideoTime(resumeSec);
+  document.getElementById('rec-dur-time').textContent = formatVideoTime(totalSec);
+
+  activeLesson = { videoId: lesson.videoId, title: `Day ${dayNum}: ${lesson.title}` };
+  document.getElementById('tb-title').textContent = activeLesson.title;
+  hideStatusScreen();
+
+  if (videoStarted) {
+    if (player && playerReady && typeof player.loadVideoById === 'function') {
+      rebufferTimestamps = [];
+      lastSeekTime = Date.now();
+      player.loadVideoById({ videoId: lesson.videoId, startSeconds: resumeSec });
+      if (soundActivated) {
+        try { player.unMute(); player.setVolume(100); } catch {}
+      }
+      showControls();
+      checkState();
+    } else {
+      location.reload();
+    }
+    return;
+  }
+
+  showClassroom(resumeSec);
+  checkState();
+}
+
+function updateRecProgress() {
+  if (!isRecordedMode || !player || !playerReady || isScrubbingRec) return;
+  if (typeof player.getCurrentTime !== 'function' || typeof player.getDuration !== 'function') return;
+  const cur = player.getCurrentTime() || 0;
+  const dur = player.getDuration() || 0;
+  const seekEl = document.getElementById('rec-seek');
+  if (dur > 0 && seekEl) {
+    seekEl.max = Math.floor(dur);
+    seekEl.value = Math.floor(cur);
+    document.getElementById('rec-dur-time').textContent = formatVideoTime(dur);
+  }
+  document.getElementById('rec-cur-time').textContent = formatVideoTime(cur);
+}
+
+function toggleRecPlayPause() {
+  if (!player || !playerReady) return;
+  if (player.getPlayerState() === YT.PlayerState.PLAYING) {
+    player.pauseVideo();
+  } else {
+    lastSeekTime = Date.now();
+    player.playVideo();
+  }
+  showControls();
+}
+
+function skipRecSeconds(delta) {
+  if (!player || !playerReady || typeof player.getCurrentTime !== 'function') return;
+  const d = typeof player.getDuration === 'function' ? player.getDuration() : 0;
+  const dur = d > 0 ? d : Infinity;
+  const target = Math.max(0, Math.min(dur, player.getCurrentTime() + delta));
+  lastSeekTime = Date.now();
+  player.seekTo(target, true);
+  updateRecProgress();
+  showControls();
+}
+
+function cycleRecSpeed() {
+  if (!player || !playerReady || typeof player.setPlaybackRate !== 'function') return;
+  recSpeedIdx = (recSpeedIdx + 1) % REC_SPEEDS.length;
+  const rate = REC_SPEEDS[recSpeedIdx];
+  player.setPlaybackRate(rate);
+  document.getElementById('rec-speed-btn').textContent = rate + 'x';
+  showToast(`Playback speed: ${rate}x`);
+  showControls();
+}
+
 function manualSync() {
   if (!todayClass || !classStartTime) return;
+  activeLesson = todayClass;
+  document.getElementById('tb-title').textContent = todayClass.title;
   const elapsed = Math.max(0, Math.floor((syncedNow() - classStartTime) / 1000));
   hideStatusScreen();
   showClassroom(elapsed);
@@ -1923,8 +2395,9 @@ let soundActivated = false;
 
 function showClassroom(seekSecs) {
   if (videoStarted) return;
-  if (!todayClass || !todayClass.videoId) {
-    showToast("Error: No video ID found for today.");
+  const vid = activeLesson?.videoId;
+  if (!vid) {
+    showToast("Error: No video ID found.");
     return;
   }
   videoStarted = true;
@@ -1938,19 +2411,19 @@ function showClassroom(seekSecs) {
     window.addEventListener('resize', fitPlayerViewport);
   }
 
-  createYTPlayer(seekSecs);
+  createYTPlayer(seekSecs, vid);
 }
 
-function createYTPlayer(seekSecs) {
+function createYTPlayer(seekSecs, vid) {
   if (!window.YT || !window.YT.Player) {
-    setTimeout(() => createYTPlayer(seekSecs), 300);
+    setTimeout(() => createYTPlayer(seekSecs, vid), 300);
     return;
   }
 
   player = new YT.Player('yt-player', {
     width: String(virtualW),
     height: String(virtualH),
-    videoId: todayClass.videoId,
+    videoId: vid,
     playerVars: {
       autoplay: 1, controls: 0, disablekb: 1,
       modestbranding: 1, rel: 0, fs: 0,
@@ -1968,10 +2441,16 @@ function createYTPlayer(seekSecs) {
 function onReady(e) {
   playerReady = true;
   fitPlayerViewport();
+  if (soundActivated) {
+    try { e.target.unMute(); e.target.setVolume(100); } catch {}
+  }
   e.target.playVideo();
 
   if (!soundActivated) {
     showSoundPill();
+  }
+  if (isRecordedMode) {
+    updateRecProgress();
   }
 }
 
@@ -1981,39 +2460,68 @@ function onStateChange(e) {
     fitPlayerViewport();
     hasPlayedOnce = true;
     startQualityGuard();
-    startRefreshTipTimer();
-  }
-  if (e.data === YT.PlayerState.BUFFERING && hasPlayedOnce && !qualityDowngraded && (Date.now() - lastSeekTime > 4000)) {
-    const now = Date.now();
-    rebufferTimestamps.push(now);
-    rebufferTimestamps = rebufferTimestamps.filter(t => now - t < 45000);
-    if (rebufferTimestamps.length >= 2) {
-      downgradeTo1080p();
+    if (isRecordedMode) {
+      const playIcon = document.querySelector('#rec-play-btn span');
+      if (playIcon) playIcon.textContent = 'pause';
+      if (typeof player.setPlaybackRate === 'function') {
+        player.setPlaybackRate(REC_SPEEDS[recSpeedIdx]);
+      }
+      if (controlsVisible) startRecTick();
+      else updateRecProgress();
+    } else {
+      startRefreshTipTimer();
     }
   }
-  if (e.data === YT.PlayerState.PAUSED && !document.hidden) {
-    setTimeout(() => {
-      if (player && videoStarted && !document.hidden) {
-        lastSeekTime = Date.now();   // suppress rebuffer counting for 4s after our own resume
-        player.playVideo();
+  if (e.data === YT.PlayerState.BUFFERING) {
+    if (isRecordedMode) {
+      stopRecTick();
+      updateRecProgress();
+    }
+    if (hasPlayedOnce && !qualityDowngraded && (Date.now() - lastSeekTime > 4000)) {
+      const now = Date.now();
+      rebufferTimestamps.push(now);
+      rebufferTimestamps = rebufferTimestamps.filter(t => now - t < 45000);
+      if (rebufferTimestamps.length >= 2) {
+        downgradeTo1080p();
       }
-    }, 150);
+    }
+  }
+  if (e.data === YT.PlayerState.PAUSED) {
+    if (isRecordedMode) {
+      stopRecTick();
+      updateRecProgress();
+      const playIcon = document.querySelector('#rec-play-btn span');
+      if (playIcon) playIcon.textContent = 'play_arrow';
+      persistRecordedProgress();
+      showControls();
+    } else if (!document.hidden) {
+      setTimeout(() => {
+        if (player && videoStarted && !isRecordedMode && !document.hidden) {
+          lastSeekTime = Date.now();   // suppress rebuffer counting for 4s after our own resume
+          player.playVideo();
+        }
+      }, 150);
+    }
   }
   if (e.data === YT.PlayerState.ENDED) {
-    // With strict duration matching, ENDED = class is genuinely over.
-    // No looping needed, no reinit. Just show the ended screen.
+    if (isRecordedMode) {
+      saveRecPos(activeLesson?.videoId, 0);
+      showToast("Recording finished!");
+      location.reload();
+      return;
+    }
     clearInterval(statusTick);
     stopStudentCountUpdater();
-    document.getElementById('main').style.display       = 'none';
-    document.getElementById('bottom-bar').style.display = 'none';
-    document.getElementById('sync-btn').style.display   = 'none';
+    document.getElementById('main').style.display          = 'none';
+    document.getElementById('bottom-bar').style.display    = 'none';
+    document.getElementById('sync-btn').style.display      = 'none';
+    document.getElementById('reset-key-btn').style.display = 'flex';
     showStatusScreen('check_circle', "Class has ended!", "Great work today. See you next class! 📚", false, 0);
+    updatePastClassesBtn(false);
   }
 }
 
 function onPlayerError(e) {
-  // Don't reset videoStarted — avoids checkState() hammering new YT.Player() every second.
-  // Student can tap "Join Class Now" (manualSync) if they see a problem.
   console.warn('YT player error:', e.data);
 }
 
@@ -2252,9 +2760,11 @@ document.addEventListener('webkitfullscreenchange', handleFsChange);
 function handleFsChange() {
   const isFs = document.fullscreenElement || document.webkitFullscreenElement;
   const icon = document.querySelector('#fs-btn span');
+  const recIcon = document.querySelector('#rec-fs-btn span');
   
   if (isFs) {
     if (icon) icon.textContent = 'fullscreen_exit';
+    if (recIcon) recIcon.textContent = 'fullscreen_exit';
     showControls(); 
     
     // Hide Chat button in fullscreen
@@ -2273,6 +2783,7 @@ function handleFsChange() {
     } catch (e) {}
   } else {
     if (icon) icon.textContent = 'fullscreen';
+    if (recIcon) recIcon.textContent = 'fullscreen';
     
     // Restore Chat button when exiting fullscreen
     const chatBtn = document.getElementById('chat-btn');
@@ -2300,6 +2811,9 @@ function formatVideoTime(sec) {
 }
 
 function openAskTeacher() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {}
+  }
   // Snapshot the class & exact video timestamp the moment "Ask Teacher" is tapped
   let currentSec = 0;
   if (player && playerReady && typeof player.getCurrentTime === 'function') {
@@ -2309,8 +2823,8 @@ function openAskTeacher() {
   }
 
   capturedAskContext = {
-    title: todayClass?.title || document.getElementById('tb-title')?.textContent || 'Live Class',
-    videoId: todayClass?.videoId || '',
+    title: activeLesson?.title || document.getElementById('tb-title')?.textContent || 'Live Class',
+    videoId: activeLesson?.videoId || '',
     timeStr: formatVideoTime(currentSec)
   };
 
@@ -2379,6 +2893,7 @@ let wasBackgrounded = false;
 let lastReturnTime = 0;
 
 function handleClassroomReturn() {
+  if (isRecordedMode) return;
   if (!videoStarted || !player || !playerReady || !classStartTime) return;
   const nowMs = Date.now();
   if (nowMs - lastReturnTime < 800) return; // debounce visibilitychange + focus firing together
@@ -2405,13 +2920,33 @@ function handleClassroomReturn() {
   }, 700);
 }
 
+function persistRecordedProgress() {
+  if (!isRecordedMode || !activeLesson?.videoId || !player || !playerReady
+      || typeof player.getCurrentTime !== 'function'
+      || typeof player.getPlayerState !== 'function') return;
+  if (player.getPlayerState() === YT.PlayerState.ENDED) return; // keep the 0 saved on finish
+  const cur = player.getCurrentTime() || 0;
+  const dur = typeof player.getDuration === 'function' ? player.getDuration() : 0;
+  saveRecPos(activeLesson.videoId, dur > 0 && cur >= dur - 30 ? 0 : cur);
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     wasBackgrounded = true;
+    stopRecTick();
+    persistRecordedProgress();
+  } else if (isRecordedMode) {
+    wasBackgrounded = false;
+    updateRecProgress();
+    if (controlsVisible && player && playerReady && typeof player.getPlayerState === 'function' && player.getPlayerState() === 1) {
+      startRecTick();
+    }
   } else if (wasBackgrounded) {
     handleClassroomReturn();
   }
 });
+
+window.addEventListener('pagehide', persistRecordedProgress);
 
 window.addEventListener('focus', () => {
   if (!document.hidden && wasBackgrounded) {
@@ -2429,7 +2964,9 @@ window.addEventListener('pageshow', e => {
 history.pushState(null, '', location.href);
 window.addEventListener('popstate', () => {
   history.pushState(null, '', location.href);
-  if (videoStarted) showToast('Use the Leave button to exit class');
+  if (videoStarted) {
+    showToast(isRecordedMode ? 'Use the Exit button to leave recording' : 'Use the Leave button to exit class');
+  }
 });
 
 // ── Toast ─────────────────────────────────────────────────────
@@ -2560,6 +3097,52 @@ document.addEventListener('DOMContentLoaded', () => {
   
   bind('btn-submit', checkCode);
   bind('sync-btn', manualSync);
+  bind('past-classes-btn', openPastClassesModal);
+  bind('btn-past-close', () => {
+    document.getElementById('past-classes-modal').classList.remove('active');
+  });
+  document.getElementById('past-classes-modal')?.addEventListener('click', e => {
+    if (e.target.id === 'past-classes-modal') {
+      e.target.classList.remove('active');
+    }
+  });
+  bind('exit-rec-btn', () => {
+    persistRecordedProgress();
+    location.reload();
+  });
+  bind('rec-classes-btn', openPastClassesModal);
+  bind('live-now-btn', () => {
+    persistRecordedProgress();
+    location.reload();
+  });
+  bind('rec-ask-btn', openAskTeacher);
+  bind('rec-play-btn', toggleRecPlayPause);
+  bind('rec-rew-btn', () => skipRecSeconds(-10));
+  bind('rec-fwd-btn', () => skipRecSeconds(10));
+  bind('rec-speed-btn', cycleRecSpeed);
+  bind('rec-fs-btn', toggleFullscreen);
+
+  const seekEl = document.getElementById('rec-seek');
+  if (seekEl) {
+    const commitSeek = () => {
+      if (!isScrubbingRec) return;
+      isScrubbingRec = false;
+      const target = Number(seekEl.value);
+      if (player && playerReady && typeof player.seekTo === 'function') {
+        lastSeekTime = Date.now();
+        player.seekTo(target, true);
+      }
+      showControls();
+    };
+    seekEl.addEventListener('input', () => {
+      isScrubbingRec = true;
+      document.getElementById('rec-cur-time').textContent = formatVideoTime(Number(seekEl.value));
+      clearTimeout(controlsTimeout);
+    });
+    seekEl.addEventListener('change', commitSeek);
+    seekEl.addEventListener('pointercancel', () => { isScrubbingRec = false; showControls(); });
+  }
+
   bind('reset-key-btn', () => {
     if (!confirm('Delete license key?')) return;
     localStorage.removeItem('srzone_v2');

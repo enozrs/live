@@ -14,12 +14,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=arrow_back,call_end,chat,check_circle,content_copy,delete,event_busy,event_upcoming,forward_10,fullscreen,fullscreen_exit,hd,history,login,mic,mic_off,pan_tool,pause,play_arrow,refresh,replay_10,rocket_launch,schedule,send,support_agent,videocam,videocam_off,volume_up,workspace_premium&display=block" rel="stylesheet" />
 
 <!--
-  V5 Changes:
-  
   Strict Design Instruction: While writing code or doing changes, always keep the resources usage minimal as this code is meant to run on the low end mobile devices that Nepali Parents and students typically can afford. 
+  When adding new feature, and if it needs custom teardown code, use location.reload() to achieve the clean state with less code. 
 
+ If duration in JSON is 60 minutes, but vid is 20 minutes long, now correctly shows class ended instead of replaying the video. 
   Added Rich Controls Recorded Playback viewing feature, but with same large canvas for HD quality viewing and custom controls for handling the play pause. 
-  Replaced custom teardown code with location.reload() for clean state with less code. 
   Multiple Class Slots handled now. - personal paced classes by default, along with delete license when needed. 
   Chat will be destroyed on fullscreen or 30s of idleness to save resources 
   material icons only needed will be fetched, saving 300kb+ of useless network fetch
@@ -1831,11 +1830,31 @@ let classStartTime = null;
 let classEndTime = null;
 let scheduleStatus = "loading"; // "not_started" | "holiday" | "active" | "completed" | "no_schedule"
 let scheduleSubText = "";
+let todayNptYmd = "";
+
+function isTodayClassEnded() {
+  try {
+    return !!todayClass && !!todayNptYmd &&
+      localStorage.getItem('srzone_ended_today') === `${todayNptYmd}:${todayClass.videoId}`;
+  } catch (e) { return false; }
+}
+
+function endTodayLiveEarly() {
+  try {
+    if (todayClass && todayNptYmd) {
+      localStorage.setItem('srzone_ended_today', `${todayNptYmd}:${todayClass.videoId}`);
+      location.reload();
+      return;
+    }
+  } catch (e) {}
+  document.getElementById('main').style.display = 'none';
+  showStatusScreen('check_circle', "Class has ended!", "Great work today. See you next class! 📚", false, 0);
+}
 
 function getPassedLessons() {
   if (!allLessons.length) return [];
   let count = unlockedLessonCount;
-  if (scheduleStatus === "active" && classEndTime && syncedNow() >= classEndTime) {
+  if (scheduleStatus === "active" && ((classEndTime && syncedNow() >= classEndTime) || isTodayClassEnded())) {
     count = Math.min(allLessons.length, unlockedLessonCount + 1);
   }
   return allLessons.slice(0, count);
@@ -1924,6 +1943,7 @@ async function fetchSchedule() {
   const holidaySet = new Set(schedule.holidays || []);
   const now = syncedNow();
   const today = getNptParts(now);
+  todayNptYmd = today.ymd;
   const [studyH, studyM] = session.studyTime.split(':').map(Number);
 
   // 1. Before student's assigned start date
@@ -1980,6 +2000,7 @@ async function fetchSchedule() {
 
 // ── App launch ────────────────────────────────────────────────
 function launchApp() {
+  checkDesktopMode();
   document.getElementById('gate').style.display   = 'none';
   document.getElementById('topbar').style.display = 'flex';
   document.getElementById('main').style.display   = 'flex';
@@ -1997,7 +2018,7 @@ function checkState() {
   if (videoStarted && isRecordedMode) {
     const liveBtn = document.getElementById('live-now-btn');
     const isLiveNow = scheduleStatus === "active" && todayClass && classStartTime && classEndTime
-      && now >= classStartTime && now < classEndTime;
+      && now >= classStartTime && now < classEndTime && !isTodayClassEnded();
     if (liveBtn) liveBtn.style.display = isLiveNow ? 'flex' : 'none';
     return;
   }
@@ -2053,7 +2074,7 @@ function checkState() {
       setTimeout(() => location.reload(), msLeft);
     }
 
-  } else if (now >= classStartTime && now < classEndTime) {
+  } else if (now >= classStartTime && now < classEndTime && !isTodayClassEnded()) {
     showStatusScreen('rocket_launch', "Class is Live!", "The session has started.", false, 0);
     document.getElementById('sync-btn').style.display = 'flex';
     updatePastClassesBtn(true);
@@ -2440,6 +2461,14 @@ function createYTPlayer(seekSecs, vid) {
 
 function onReady(e) {
   playerReady = true;
+  if (!isRecordedMode && classStartTime) {
+    const dur = typeof e.target.getDuration === 'function' ? e.target.getDuration() : 0;
+    const elapsed = Math.max(0, Math.floor((syncedNow() - classStartTime) / 1000));
+    if (dur > 0 && elapsed >= dur - 2) {
+      endTodayLiveEarly();
+      return;
+    }
+  }
   fitPlayerViewport();
   if (soundActivated) {
     try { e.target.unMute(); e.target.setVolume(100); } catch {}
@@ -2494,13 +2523,21 @@ function onStateChange(e) {
       if (playIcon) playIcon.textContent = 'play_arrow';
       persistRecordedProgress();
       showControls();
-    } else if (!document.hidden) {
-      setTimeout(() => {
-        if (player && videoStarted && !isRecordedMode && !document.hidden) {
-          lastSeekTime = Date.now();   // suppress rebuffer counting for 4s after our own resume
-          player.playVideo();
-        }
-      }, 150);
+    } else {
+      const dur = typeof player?.getDuration === 'function' ? player.getDuration() : 0;
+      const cur = typeof player?.getCurrentTime === 'function' ? player.getCurrentTime() : 0;
+      if (dur > 0 && cur >= dur - 1.5) {
+        endTodayLiveEarly();
+        return;
+      }
+      if (!document.hidden) {
+        setTimeout(() => {
+          if (player && videoStarted && !isRecordedMode && !document.hidden) {
+            lastSeekTime = Date.now();   // suppress rebuffer counting for 4s after our own resume
+            player.playVideo();
+          }
+        }, 150);
+      }
     }
   }
   if (e.data === YT.PlayerState.ENDED) {
@@ -2510,17 +2547,9 @@ function onStateChange(e) {
       location.reload();
       return;
     }
-    clearInterval(statusTick);
-    stopStudentCountUpdater();
-    document.getElementById('main').style.display          = 'none';
-    document.getElementById('bottom-bar').style.display    = 'none';
-    document.getElementById('sync-btn').style.display      = 'none';
-    document.getElementById('reset-key-btn').style.display = 'flex';
-    showStatusScreen('check_circle', "Class has ended!", "Great work today. See you next class! 📚", false, 0);
-    updatePastClassesBtn(false);
+    endTodayLiveEarly();
   }
 }
-
 function onPlayerError(e) {
   console.warn('YT player error:', e.data);
 }
@@ -3088,8 +3117,7 @@ bypassBtn?.addEventListener('click', () => {
   });
 }
 
-// Run immediately on page load
-window.addEventListener('DOMContentLoaded', checkDesktopMode);
+// Desktop mode check runs inside launchApp() after license verification
 
 // ── DOM Bindings (replaces all inline onclick handlers) ──
 document.addEventListener('DOMContentLoaded', () => {

@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Patch Editor</title>
+<meta name="claude:search" content="A fast browser text editor for applying LLM-generated find and replace patches (@@FILE, @@SEARCH, @@REGEX, @@REPLACE) to pasted code, with a CotEditor-style find and replace bar, undo history and a changed-lines counter.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--pn:#fff;--tx:#1d2330;--mu:#6b7385;--bd:#dde1e8;--ac:#3b6cf6;--ok:#17894f;--er:#d03a3a;--ad:#e6f6ec;--rm:#fdeaea;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15181e;--pn:#1d2128;--tx:#e6e9ef;--mu:#8b93a5;--bd:#2d333e;--ac:#6b93ff;--ok:#4cc58a;--er:#ff7272;--ad:#16311f;--rm:#3a1c1c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15181e;--pn:#1d2128;--tx:#e6e9ef;--mu:#8b93a5;--bd:#2d333e;--ac:#6b93ff;--ok:#4cc58a;--er:#ff7272;--ad:#16311f;--rm:#3a1c1c;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column}
+header{display:flex;gap:7px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--bd);background:var(--pn);flex-wrap:wrap}
+h1{font-size:15px;margin:0 6px 0 0}
+button{font:inherit;color:var(--tx);background:var(--pn);border:1px solid var(--bd);border-radius:7px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:var(--ac)}button.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}button.on{border-color:var(--ac);color:var(--ac);font-weight:600}
+label{color:var(--mu);display:flex;gap:5px;align-items:center;cursor:pointer}
+#wn{background:#fff3cd;color:#6a5200;padding:6px 12px;font-size:13px}#wn[hidden],#fb[hidden]{display:none}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1fr minmax(300px,38%);gap:10px;padding:10px}
+@media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+.col{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--pn);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+#tabs{display:flex;gap:2px;padding:6px 6px 0;overflow-x:auto;border-bottom:1px solid var(--bd)}
+.tab{padding:5px 10px;border-radius:7px 7px 0 0;color:var(--mu);white-space:nowrap;cursor:pointer;border:1px solid transparent;border-bottom:0}
+.tab.on{color:var(--tx);background:var(--bg);border-color:var(--bd)}.tab b{margin-left:7px;color:var(--mu);font-weight:400}.tab b:hover{color:var(--er)}
+input[type=text]{border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);padding:4px 8px;font:inherit;outline:0;min-width:0}
+input[type=text]:focus{border-color:var(--ac)}
+#nm{border:0;border-bottom:1px solid var(--bd);border-radius:0;background:transparent;font:12px ui-monospace,Menlo,monospace;padding:6px 12px}
+#fb{display:flex;gap:5px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--bd);flex-wrap:wrap}
+#fb input{flex:1 1 110px}#fn{color:var(--mu);font-size:12px;min-width:70px}
+textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;background:var(--pn);color:var(--tx);padding:10px 12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4}
+#st{display:flex;gap:14px;padding:5px 12px;border-top:1px solid var(--bd);color:var(--mu);font-size:12px;flex-wrap:wrap}
+.hd{padding:8px 12px;border-bottom:1px solid var(--bd);display:flex;gap:6px;align-items:center;flex-wrap:wrap}.hd span{color:var(--mu);margin-right:auto}
+#pt{flex:0 0 36%;border-bottom:1px solid var(--bd)}
+#log{flex:1;overflow:auto;padding:8px 12px;font-size:13px}
+.r{padding:6px 8px;margin-bottom:5px;border-radius:7px;border:1px solid var(--bd);word-break:break-word}
+.r.e{border-color:var(--er);color:var(--er)}.r.k{border-color:var(--ok)}.r small{color:var(--mu);display:block}.r.e small{color:inherit}
+.r button{font-size:12px;padding:2px 8px;margin-top:4px}
+.ad{background:var(--ad);padding:0 4px;border-radius:4px}.rm{background:var(--rm);padding:0 4px;border-radius:4px}
+.drop{outline:2px dashed var(--ac);outline-offset:-6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Patch Editor</h1>
+  <button id="add">+ New file</button>
+  <button id="pc">Paste code</button>
+  <button id="cp">Copy file</button>
+  <button id="pr">Copy LLM prompt</button>
+  <label><input type="checkbox" id="auto" checked> Auto-apply on paste</label>
+  <label><input type="checkbox" id="acp"> Auto-copy result</label>
+  <span style="flex:1"></span>
+  <button id="th">Theme</button>
+</header>
+<div id="wn" hidden></div>
+<main>
+  <section class="col" id="ed">
+    <div id="tabs"></div>
+    <input type="text" id="nm" spellcheck="false" placeholder="file name / path (matches @@FILE)">
+    <div id="fb" hidden>
+      <input type="text" id="fi" placeholder="Find" spellcheck="false" autocomplete="off">
+      <input type="text" id="ri" placeholder="Replace" spellcheck="false" autocomplete="off">
+      <button id="fr" title="Regex">.*</button><button id="fcs" title="Case sensitive">Aa</button>
+      <span id="fn"></span>
+      <button id="fp">◀</button><button id="fx">▶</button><button id="fa">Replace All</button><button id="fz">✕</button>
+    </div>
+    <textarea id="tx" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste your code here, or drop files onto this panel. Cmd/Ctrl+F opens Find &amp; Replace."></textarea>
+    <div id="st"><span id="sl"></span><span id="sc"></span><span id="sp"></span></div>
+  </section>
+  <section class="col">
+    <div class="hd"><span>Paste the LLM response</span><button id="rp">Restore last patch</button><button id="dry">Dry run</button><button class="p" id="ap">Apply</button></div>
+    <textarea id="pt" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste the whole AI reply here (⌘/Ctrl+Enter applies). Blocks: @@FILE / @@SEARCH | @@SEARCH_RANGE + @@TO | @@REGEX (+ @@FLAGS) / @@REPLACE / @@END"></textarea>
+    <div class="hd"><span id="sum">No patches applied yet</span><button id="un">Undo</button><button id="cl">Clear log</button></div>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)},files=[],cur=0,hist=[],uid=0,n=1,lastPatch="",lc={t:null},raf=0,ft=0,dirty=false,MAXF=20*1048576;
+var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@SEARCH\s*$/,R=/^ {0,3}@@SEARCH_RANGE\s*$/,T_=/^ {0,3}@@TO\s*$/,X=/^ {0,3}@@REGEX\s*$/,FL=/^ {0,3}@@FLAGS[:\s]*([a-z]*)\s*$/,D=/^ {0,3}@@REPLACE\s*$/,E=/^ {0,3}@@END\s*$/;
+var PROMPT='# LLM CODE EDITING & PATCH SCHEMA RULES (STRICT)\n\nOutput all code changes ONLY with the block formats below. No full existing files, no line numbers, no "// ... rest of code". Put big new features in NEW files; patch only minimal wiring into existing files.\n\nWrap all blocks (including @@FILE lines) in ONE fenced code block (four backticks if the code contains triple backticks). Every marker must start its own line.\n\nA) SEARCH (3-4 unchanged context lines so it is unique)\n@@FILE path/file.ext\n@@SEARCH\nexact existing lines\n@@REPLACE\nreplacement lines\n@@END\n\nB) SEARCH_RANGE (15+ line blocks; first 3 and last 3 exact lines; empty REPLACE deletes)\n@@FILE path/file.ext\n@@SEARCH_RANGE\nfirst 3 lines\n@@TO\nlast 3 lines\n@@REPLACE\nreplacement\n@@END\n\nC) NEW FILE (empty SEARCH)\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\nfull contents\n@@END\n\nD) REGEX (JavaScript syntax; multiline flag m is ON by default so ^ and $ match line boundaries; must match exactly once unless @@FLAGS contains g; only $1..$9 for real capture groups are expanded, every other $ is literal)\n@@FILE path/file.ext\n@@REGEX\npattern\n@@FLAGS g\n@@REPLACE\nreplacement\n@@END\n\nRules: each block has its own @@FILE; copy anchors verbatim incl. indentation; blocks are self-contained and non-overlapping; every block ends with @@END.\n';
+function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
+function lineSpan(x){return x?cnt(x):0}
+function mk(name,text){return {id:++uid,name:name,text:text,n:cnt(text)}}
+function byId(id){for(var i=0;i<files.length;i++)if(files[i].id===id)return files[i]}
+function reEsc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
+function warn(m){var w=$("wn");w.textContent=m;w.hidden=false;clearTimeout(warn.t);warn.t=setTimeout(function(){w.hidden=true},6000)}
+function big(len){if(len>MAXF)warn("Large file: "+(len/1048576).toFixed(1)+" MB (over 20 MB). Editing may be slow.")}
+function pushHist(s,c){dirty=false;hist.push({s:s,c:c});if(hist.length>25)hist.shift()}
+
+/* ---------- parsing ---------- */
+function parse(raw){
+  var L=raw.replace(/\r\n?/g,"\n").split("\n"),out=[],st="I",f=null,mode,a,b,rp,fl,i,l,m;
+  for(i=0;i<L.length;i++){l=L[i];
+    if(st==="I"){m=FILE.exec(l);
+      if(m)f=m[1].trim().replace(/^["'`]+|["'`]+$/g,"");
+      else if(S.test(l)||R.test(l)||X.test(l)){
+        if(!f)throw"Line "+(i+1)+": block start without a preceding @@FILE.";
+        mode=S.test(l)?"S":R.test(l)?"R":"X";a=[];b=[];rp=[];fl="";st="A"}
+    }else if(st==="A"){
+      if(mode==="R"&&T_.test(l))st="B";
+      else if(mode==="X"&&FL.test(l))fl=FL.exec(l)[1];
+      else if(D.test(l)){if(mode==="R")throw"Line "+(i+1)+": @@REPLACE before @@TO in "+f;st="P"}
+      else if(E.test(l))throw"Line "+(i+1)+": @@END before @@REPLACE in "+f;
+      else a.push(l);
+    }else if(st==="B"){
+      if(D.test(l))st="P";else if(E.test(l))throw"Line "+(i+1)+": @@END before @@REPLACE in "+f;else b.push(l);
+    }else{
+      if(FILE.test(l)||S.test(l)||R.test(l)||X.test(l))throw"Line "+(i+1)+": new block began before @@END for "+f+" (missing @@END?).";
+      if(E.test(l)){out.push({i:out.length+1,file:f,mode:mode,a:a,b:b,rp:rp,fl:fl});f=null;st="I"}else rp.push(l);
+    }
+  }
+  if(st!=="I")throw"Truncated AI output: ended inside a block for "+f+" (missing @@END?).";
+  if(!out.length)throw"No valid @@FILE + @@SEARCH/@@REGEX/@@REPLACE/@@END blocks found.";
+  return out;
+}
+
+/* ---------- matching ---------- */
+function trimR(x){return x.replace(/\s+$/,"")}
+function spans(c,nd,rs,from){
+  var w=nd.length,o=[],i,j,ok,cc=c,q=nd;
+  if(!w||w>c.length-from)return o;
+  if(rs){cc=c.map(trimR);q=nd.map(trimR)}
+  var h=q[0],last=c.length-w;
+  for(i=from;i<=last;i++){
+    if(cc[i]!==h)continue;ok=true;
+    for(j=1;j<w;j++)if(cc[i+j]!==q[j]){ok=false;break}
+    if(ok)o.push(i);
+  }
+  return o;
+}
+function find(c,nd,from){var s=spans(c,nd,false,from);return s.length?s:spans(c,nd,true,from)}
+function near(c,nd,from){
+  var w=nd.length,nt=nd.map(function(x){return x.trim()}),tot=0,j,i,bi=-1,best=-1,sc,x,ct;
+  nt.forEach(function(x){if(x)tot++});
+  if(!tot||w>c.length-from)return "Target region is too short to compare.";
+  ct=c.map(function(x){return x.trim()});
+  for(i=from;i<=c.length-w;i++){sc=0;
+    for(j=0;j<w;j++){if(!nt[j])continue;x=ct[i+j];
+      if(x===nt[j])sc++;
+      else if(x.length>=20&&nt[j].length>=20){var k=0,mm=Math.min(x.length,nt[j].length);while(k<mm&&x.charCodeAt(k)===nt[j].charCodeAt(k))k++;if(k>=Math.max(20,mm*.6))sc+=.5}}
+    if(sc>best){best=sc;bi=i}}
+  var pv="",q;for(q=bi;q<bi+w;q++)if(c[q].trim()){pv=c[q].trim();break}
+  return "Closest match ~"+Math.round(100*best/tot)+"% similar at line "+(bi+1)+": '"+pv.slice(0,60)+"'";
+}
+function expand(rs,a){
+  if(rs.indexOf("$")<0)return rs;
+  var j=1,k;while(j<a.length&&typeof a[j]!=="number")j++;k=j-1;
+  return rs.replace(/\$(\d{1,2})/g,function(t,d){var x=+d;return x>=1&&x<=k?(a[x]===undefined?"":a[x]):t});
+}
+function resolve(p){
+  if(p.charAt(0)==="/"||p.split("/").indexOf("..")>-1)return {err:"Unsafe path blocked: "+p};
+  var k,b=p.split("/").pop(),hit=[];
+  for(k=0;k<files.length;k++)if(files[k].name===p)return {f:files[k]};
+  for(k=0;k<files.length;k++)if(files[k].name.split("/").pop()===b)hit.push(files[k]);
+  if(hit.length===1)return {f:hit[0],note:"matched by file name"};
+  if(hit.length>1)return {err:"Ambiguous file '"+p+"': several tabs share that name."};
+  return {f:null};
+}
+
+/* ---------- patch engine ---------- */
+function L(fx){if(!fx.lines)fx.lines=fx.text.split("\n");return fx.lines}
+function T(fx){if(fx.text===null)fx.text=fx.lines.join("\n");return fx.text}
+function setL(fx,l){fx.lines=l;fx.text=null}
+function doS(fx,p){
+  var c=L(fx),s=find(c,p.a,0);
+  if(s.length>1)return "SEARCH matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more context lines.";
+  if(!s.length)return "SEARCH found 0 matches. "+near(c,p.a,0);
+  setL(fx,c.slice(0,s[0]).concat(p.rp,c.slice(s[0]+p.a.length)));fx.ad+=p.rp.length;fx.rm+=p.a.length;
+}
+function doR(fx,p){
+  if(!p.a.length||!p.b.length)return "SEARCH_RANGE needs lines on both sides of @@TO.";
+  var c=L(fx),s1=find(c,p.a,0);
+  if(s1.length!==1)return "range start anchor matched "+s1.length+" times. "+(s1.length?"":near(c,p.a,0));
+  var af=s1[0]+p.a.length,s2=find(c,p.b,af);
+  if(s2.length!==1)return "range end anchor matched "+s2.length+" times after line "+(s1[0]+1)+". "+(s2.length?"":near(c,p.b,af));
+  var end=s2[0]+p.b.length;
+  setL(fx,c.slice(0,s1[0]).concat(p.rp,c.slice(end)));fx.ad+=p.rp.length;fx.rm+=end-s1[0];
+}
+function doX(fx,p){
+  if(!p.a.length)return "empty regex.";
+  var txt=T(fx),g=p.fl.indexOf("g")>-1,re,m,c=0;
+  try{re=new RegExp(p.a.join("\n"),p.fl.replace(/[gm]/g,"")+"gm")}catch(e){return "bad regex: "+e.message}
+  while((m=re.exec(txt))){c++;if(c>1&&!g)break;if(!m[0])re.lastIndex++}
+  if(!c)return "regex found 0 matches.";
+  if(c>1&&!g)return "regex matched more than once. Add flag g if intended, or make it more specific.";
+  re.lastIndex=0;var rs=p.rp.join("\n"),ad=0,rm=0;
+  fx.text=txt.replace(re,function(){var a=arguments,o=expand(rs,a);rm+=lineSpan(a[0]);ad+=lineSpan(o);return o});
+  fx.lines=null;fx.ad+=ad;fx.rm+=rm;
+}
+function run(P,dry){
+  var st={},ord=[],errs=[],notes=[];
+  P.forEach(function(p){
+    var r=resolve(p.file),fx,k,e;
+    if(r.err){errs.push("#"+p.i+": "+r.err);return}
+    if(r.f===null&&p.mode==="S"&&!p.a.length){
+      k="new:"+p.file;
+      if(st[k]){errs.push("#"+p.i+" "+p.file+": file already created by an earlier block.");return}
+      st[k]={nw:1,name:p.file,text:p.rp.join("\n"),lines:null,ad:p.rp.length,rm:0};ord.push(k);return}
+    if(r.f===null){
+      if(files.length===1&&(p.a.length||p.mode==="X")){r.f=files[0];notes.push("#"+p.i+": '"+p.file+"' not found, used the only open tab.")}
+      else{errs.push("#"+p.i+": no tab named '"+p.file+"'.");return}}
+    if(r.note)notes.push("#"+p.i+": '"+p.file+"' "+r.note+".");
+    k=r.f.id;fx=st[k];
+    if(!fx){fx=st[k]={f:r.f,text:r.f.text,lines:null,ad:0,rm:0};ord.push(k)}
+    if(p.mode==="S"&&!p.a.length){
+      if(T(fx).trim())errs.push("#"+p.i+" "+p.file+": empty SEARCH but the file already has content.");
+      else{fx.text=p.rp.join("\n");fx.lines=null;fx.ad+=p.rp.length}return}
+    e=p.mode==="S"?doS(fx,p):p.mode==="R"?doR(fx,p):doX(fx,p);
+    if(e)errs.push("#"+p.i+" "+p.file+": "+e);
+  });
+  if(errs.length)return {errs:errs};
+  var res=[],ta=0,tr=0,s={},cr=[],fid=null;
+  ord.forEach(function(k){var x=st[k];ta+=x.ad;tr+=x.rm;res.push({name:x.nw?x.name:x.f.name,ad:x.ad,rm:x.rm,nw:x.nw})});
+  if(!dry){
+    ord.forEach(function(k){var x=st[k],t=T(x),f;
+      if(x.nw){f=mk(x.name,t);files.push(f);cr.push(f.id)}
+      else{f=x.f;s[f.id]=f.text;f.text=t;f.n=cnt(t)}
+      fid=f.id});
+    pushHist(s,cr);cur=files.indexOf(byId(fid));
+  }
+  return {res:res,ta:ta,tr:tr,notes:notes,cnt:ord.length,n:P.length,fid:fid};
+}
+
+/* ---------- UI helpers ---------- */
+function log(cls,html){
+  var d=document.createElement("div"),g=$("log");d.className="r "+cls;d.innerHTML=html;g.insertBefore(d,g.firstChild);
+  while(g.children.length>50)g.removeChild(g.lastChild);
+}
+function net(a,r){var d=a-r;return "net "+(d>0?"+":d<0?"−":"±")+Math.abs(d)}
+function apply(dry){
+  var raw=$("pt").value;if(!raw.trim())return;var r,pid=files[cur].id,sc=tx.scrollTop,sl=tx.scrollLeft;
+  try{r=run(parse(raw),dry)}catch(e){log("e","<b>"+esc(e&&e.message||e)+"</b>");return}
+  if(r.errs){log("e","<b>ABORTED: nothing was changed.</b>"+r.errs.map(function(x){return "<small>• "+esc(x)+"</small>"}).join(""));return}
+  var h="<b>"+(dry?"Dry run OK":"Applied")+"</b> "+r.n+" block(s), "+r.cnt+" file(s): <span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> lines ("+net(r.ta,r.tr)+")";
+  r.res.forEach(function(f){h+="<small>"+(f.nw?"[new] ":"")+esc(f.name)+": +"+f.ad+" −"+f.rm+" ("+net(f.ad,f.rm)+")</small>"});
+  r.notes.forEach(function(x){h+="<small>ℹ "+esc(x)+"</small>"});
+  if(!dry)h+="<button class='cr' data-f='"+r.fid+"'>Copy result</button>";
+  log("k",h);
+  $("sum").innerHTML=(dry?"Dry run: ":"Last apply: ")+"<span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> ("+net(r.ta,r.tr)+")";
+  if(!dry){lastPatch=raw;$("pt").value="";render();if(files[cur].id===pid){tx.scrollTop=sc;tx.scrollLeft=sl}if($("acp").checked)copyText(files[cur].text)}
+}
+function undo(){
+  var h=hist.pop(),id,f;dirty=false;if(!h){log("e","Nothing to undo.");return}
+  h.c.forEach(function(i){var x=byId(i);if(x)files.splice(files.indexOf(x),1)});
+  for(id in h.s){f=byId(+id);if(f){f.text=h.s[id];f.n=cnt(f.text)}}
+  cur=Math.max(0,Math.min(cur,files.length-1));render();log("k","<b>Undid last change.</b>");$("sum").textContent="Undone";
+}
+function render(){
+  if(!files.length)files.push(mk("untitled-1",""));
+  var t=$("tabs");t.innerHTML="";
+  files.forEach(function(f,i){
+    var d=document.createElement("div"),x=document.createElement("b");
+    d.className="tab"+(i===cur?" on":"");d.appendChild(document.createTextNode(f.name.split("/").pop()||"untitled"));
+    x.textContent="×";x.onclick=function(e){e.stopPropagation();if(files.length>1){files.splice(i,1);cur=Math.min(cur,files.length-1)}else{f.text="";f.n=1}render()};
+    d.appendChild(x);d.onclick=function(){cur=i;render()};t.appendChild(d)});
+  var f=files[cur];$("tx").value=f.text;$("nm").value=f.name;lc={t:null};stats();dfc();
+}
+function lineAt(t,p){
+  var c=lc.t===t?lc:{t:t,p:0,l:1},q=c.p,l=c.l,i;
+  if(p>=q){i=q-1;while((i=t.indexOf("\n",i+1))>-1&&i<p)l++}
+  else{i=q;while(i>0&&(i=t.lastIndexOf("\n",i-1))>=p)l--}
+  lc={t:t,p:p,l:l};return l;
+}
+function stats(){
+  if(raf)return;
+  raf=requestAnimationFrame(function(){raf=0;
+    var f=files[cur],t=f.text,p=$("tx").selectionStart,ls=p?t.lastIndexOf("\n",p-1)+1:0;
+    $("sl").textContent="Lines: "+f.n.toLocaleString();$("sc").textContent="Characters: "+t.length.toLocaleString();
+    $("sp").textContent="Line: "+lineAt(t,p).toLocaleString()+"  Col: "+(p-ls+1);
+  });
+}
+function sync(v){dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};stats();dfc()}
+function copyText(s){
+  return (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(s):Promise.reject()).catch(function(){
+    var t=document.createElement("textarea");t.value=s;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(e){}t.remove()});
+}
+function flash(b,m){var o=b.textContent;b.textContent=m;setTimeout(function(){b.textContent=o},1100)}
+function setText(t){
+  t=t.replace(/\r\n?/g,"\n");big(t.length);var f=files[cur],s={};s[f.id]=f.text;pushHist(s,[]);f.text=t;f.n=cnt(t);render();
+}
+
+/* ---------- editor events ---------- */
+var tx=$("tx");
+tx.addEventListener("input",function(){
+  var v=tx.value;
+  if(v.indexOf("\r")>-1){var s=tx.selectionStart,e=tx.selectionEnd,ns=v.slice(0,s).replace(/\r\n?/g,"\n").length,ne=v.slice(0,e).replace(/\r\n?/g,"\n").length;
+    v=v.replace(/\r\n?/g,"\n");tx.value=v;tx.setSelectionRange(ns,ne)}
+  big(v.length);sync(v);
+});
+["keyup","click"].forEach(function(e){tx.addEventListener(e,stats)});
+tx.addEventListener("keydown",function(e){
+  if(e.key!=="Tab"||e.ctrlKey||e.metaKey||e.altKey)return;
+  e.preventDefault();
+  var v=tx.value,s=tx.selectionStart,en=tx.selectionEnd,sh=e.shiftKey,I="    ";
+  if(s===en&&!sh)tx.setRangeText(I,s,en,"end");
+  else{
+    if(en>s&&v.charAt(en-1)==="\n")en--;
+    var ls=s?v.lastIndexOf("\n",s-1)+1:0,nb=v.slice(ls,en).split("\n").map(function(l){return sh?l.replace(/^(\t| {1,4})/,""):I+l}).join("\n");
+    tx.setRangeText(nb,ls,en,"preserve");tx.setSelectionRange(ls,ls+nb.length);
+  }
+  sync();
+});
+$("nm").addEventListener("input",function(){files[cur].name=this.value;var t=$("tabs").children[cur];if(t)t.firstChild.nodeValue=this.value.split("/").pop()||"untitled"});
+$("add").onclick=function(){files.push(mk("untitled-"+(++n),""));cur=files.length-1;render();tx.focus()};
+$("cp").onclick=function(){copyText(files[cur].text);flash(this,"Copied ✓")};
+$("pr").onclick=function(){copyText(PROMPT);flash(this,"Copied ✓")};
+$("pc").onclick=function(){
+  (navigator.clipboard&&navigator.clipboard.readText?navigator.clipboard.readText():Promise.reject()).then(setText).catch(function(){log("e","Clipboard read was blocked by the browser. Click the editor and press ⌘/Ctrl+V instead.")});
+};
+$("ap").onclick=function(){apply(false)};$("dry").onclick=function(){apply(true)};
+$("un").onclick=undo;$("cl").onclick=function(){$("log").innerHTML=""};
+$("rp").onclick=function(){if(lastPatch){$("pt").value=lastPatch;$("pt").focus()}};
+$("log").addEventListener("click",function(e){var b=e.target;if(b.className==="cr"){var f=byId(+b.getAttribute("data-f"));if(f){copyText(f.text);flash(b,"Copied ✓")}}});
+$("pt").addEventListener("keydown",function(e){if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();apply(false)}});
+$("pt").addEventListener("paste",function(){if($("auto").checked)setTimeout(function(){apply(false)},30)});
+$("th").onclick=function(){var r=document.documentElement,d=getComputedStyle(r).colorScheme.indexOf("dark")>-1;r.setAttribute("data-theme",d?"light":"dark")};
+var ed=$("ed");
+ed.addEventListener("dragover",function(e){e.preventDefault();ed.classList.add("drop")});
+ed.addEventListener("dragleave",function(){ed.classList.remove("drop")});
+ed.addEventListener("drop",function(e){e.preventDefault();ed.classList.remove("drop");
+  Array.prototype.forEach.call(e.dataTransfer.files,function(f){
+    if(f.size>MAXF)warn(f.name+" is "+(f.size/1048576).toFixed(1)+" MB (over 20 MB). Loading may be slow.");
+    var r=new FileReader();
+    r.onload=function(){var t=r.result.replace(/\r\n?/g,"\n");
+      if(files.length===1&&!files[0].text){files[0].name=f.name;files[0].text=t;files[0].n=cnt(t)}
+      else{files.push(mk(f.name,t));cur=files.length-1}
+      render()};
+    r.readAsText(f)})});
+
+/* ---------- Find & Replace bar ---------- */
+function fre(){
+  var v=$("fi").value;if(!v)return null;
+  return new RegExp($("fr").classList.contains("on")?v:reEsc(v),"gm"+($("fcs").classList.contains("on")?"":"i"));
+}
+function fcount(){
+  var fn=$("fn"),re,m,c=0;fn.textContent="";if($("fb").hidden)return;
+  try{re=fre()}catch(e){fn.textContent="bad regex";return}
+  if(!re)return;var t=files[cur].text;
+  while((m=re.exec(t))){c++;if(!m[0])re.lastIndex++;if(c>=100000)break}
+  fn.textContent=c>=100000?"100k+":c+" match"+(c===1?"":"es");
+}
+function dfc(){clearTimeout(ft);ft=setTimeout(fcount,200)}
+function chunkPrev(t,e,re){
+  var s,m,last;
+  for(;;){s=Math.max(0,e-32768);last=null;re.lastIndex=s;
+    while((m=re.exec(t))&&m.index<e){last=m;if(!m[0])re.lastIndex++}
+    if(last)return last;if(!s)return null;e=s}
+}
+function prevMatch(t,p,re){
+  var v=$("fi").value,i;
+  if(!$("fr").classList.contains("on")&&$("fcs").classList.contains("on")){
+    i=p>0?t.lastIndexOf(v,p-1):-1;if(i<0)i=t.lastIndexOf(v);
+    return i<0?null:{index:i,0:v};
+  }
+  return chunkPrev(t,p,re)||chunkPrev(t,t.length,re);
+}
+function fstep(d){
+  var re,m,t=files[cur].text,res=null,p;
+  try{re=fre()}catch(e){return}if(!re)return;
+  if(d>0){re.lastIndex=tx.selectionEnd;res=re.exec(t);if(!res){re.lastIndex=0;res=re.exec(t)}}
+  else res=prevMatch(t,tx.selectionStart,re);
+  if(!res){$("fn").textContent="0 matches";return}
+  tx.focus();tx.setSelectionRange(res.index,res.index+res[0].length);stats();$("fi").focus();
+}
+function fall(){
+  var re,f=files[cur],t=f.text,rs=$("ri").value,rx=$("fr").classList.contains("on"),ad=0,rm=0,c=0;
+  try{re=fre()}catch(e){return}if(!re)return;
+  var out=t.replace(re,function(){var a=arguments,o=rx?expand(rs,a):rs;c++;rm+=lineSpan(a[0]);ad+=lineSpan(o);return o});
+  if(!c){$("fn").textContent="0 matches";return}
+  var s={};s[f.id]=t;pushHist(s,[]);f.text=out;f.n=cnt(out);
+  var sc=tx.scrollTop;render();tx.scrollTop=sc;
+  log("k","<b>Replace All</b> in "+esc(f.name)+": "+c+" replacement(s), <span class='ad'>+"+ad+"</span> <span class='rm'>−"+rm+"</span> lines ("+net(ad,rm)+")<button class='cr' data-f='"+f.id+"'>Copy result</button>");
+}
+function openFind(){
+  var b=$("fb"),fi=$("fi");b.hidden=false;
+  var s=files[cur].text.slice(tx.selectionStart,tx.selectionEnd);
+  if(s&&s.indexOf("\n")<0&&s.length<200)fi.value=s;
+  fi.focus();fi.select();fcount();
+}
+function closeFind(){$("fb").hidden=true;tx.focus()}
+document.addEventListener("keydown",function(e){
+  if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="f"){e.preventDefault();openFind()}
+  else if(e.key==="Escape"&&!$("fb").hidden&&$("fb").contains(document.activeElement))closeFind();
+});
+document.addEventListener("keydown",function(e){
+  if(!(e.metaKey||e.ctrlKey)||e.shiftKey||e.altKey||e.key.toLowerCase()!=="z"||!hist.length)return;
+  var a=document.activeElement,tag=a&&a.tagName;
+  if(a===tx?dirty:((tag==="TEXTAREA"||tag==="INPUT")&&!(a.id==="pt"&&!a.value)))return;
+  e.preventDefault();undo();
+});
+$("fi").addEventListener("input",dfc);
+$("fi").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();fstep(e.shiftKey?-1:1)}});
+$("ri").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();fall()}});
+["fr","fcs"].forEach(function(i){$(i).onclick=function(){this.classList.toggle("on");fcount()}});
+$("fx").onclick=function(){fstep(1)};$("fp").onclick=function(){fstep(-1)};$("fa").onclick=fall;$("fz").onclick=closeFind;
+render();
+})();
+</script>
+</body>
+</html>

@@ -1394,8 +1394,7 @@ window.addEventListener('load', () => {
   try {
     const session = _N_jsonParse.call(JSON, localStorage.getItem('srzone_v2'));
     if (session && session.code) {
-      const nowStr = getCurrentDateStr();
-      if (nowStr > session.expires || !session.startDate || !session.studyTime) {
+      if (!session.startDate || !session.studyTime) {
         localStorage.removeItem('srzone_v2');
         return;
       }
@@ -1403,7 +1402,7 @@ window.addEventListener('load', () => {
       launchApp();
 
       const verificationInterval = 12 * 60 * 60 * 1000; // 12 hours
-      if (Date.now() - (session.lastVerified || 0) >= verificationInterval) {
+      if (Math.abs(Date.now() - (session.lastVerified || 0)) >= verificationInterval) {
         verifyLicenseRemotely(session.code);
       }
     }
@@ -1710,7 +1709,14 @@ const _gm = (function () {
         if (!res.ok) throw new Error("Manifest fetch failed");
 
         const dh = res.headers.get('date');
-        if (dh) secureServerTime = new Date(dh);
+        if (dh) {
+            const parsed = new Date(dh);
+            if (!isNaN(parsed.getTime())) {
+                secureServerTime = parsed;
+                serverTimeOffset = parsed.getTime() - Date.now();
+                hasServerTime = true;
+            }
+        }
 
         // Wrapper is opaque base64 of a packed binary:
         // [sa:16 ASCII hex][sb:16 ASCII hex][t:4 uint32 LE][aLen:4 uint32 LE][a:aLen][b:rest]
@@ -1741,7 +1747,11 @@ const _gm = (function () {
     };
 })();
 
+let isVerifyingRemotely = false;
+
 async function verifyLicenseRemotely(savedCode) {
+  if (isVerifyingRemotely) return;
+  isVerifyingRemotely = true;
   try {
     const manifest = await _gm();
     if (_w) return; // decoy was served earlier → keep cached access, do not revoke
@@ -1755,7 +1765,7 @@ async function verifyLicenseRemotely(savedCode) {
       const lic = ks[i];
       if (lic.code === savedCode) {
         matchedLic = lic;
-        if (currentDate <= lic.expires) {
+        if (!hasServerTime || currentDate <= lic.expires) {
           isValid = true;
         }
         break;
@@ -1783,6 +1793,8 @@ async function verifyLicenseRemotely(savedCode) {
   } catch (e) {
     // Network failure fallback: Do nothing, let them keep watching using cache
     console.warn("Background verification failed, using local cache.");
+  } finally {
+    isVerifyingRemotely = false;
   }
 }
 
@@ -1791,7 +1803,9 @@ function getCurrentDateStr() {
   // then read through UTC getters). Convert "now" to the same NPT-as-UTC
   // space so `currentDate > expires` is an NPT-vs-NPT comparison. Without
   // this, keys stay alive 5h45m past their intended NPT expiry.
-  const ms = secureServerTime ? secureServerTime.getTime() : Date.now();
+  const ms = secureServerTime
+    ? secureServerTime.getTime()
+    : (hasServerTime ? syncedNow().getTime() : Date.now());
   const d = new Date(ms + 345 * 60000); // +5h45m => UTC getters read as NPT
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
@@ -1799,6 +1813,17 @@ function getCurrentDateStr() {
   const h = String(d.getUTCHours()).padStart(2, '0');
   const min = String(d.getUTCMinutes()).padStart(2, '0');
   return `${y}${m}${day}${h}${min}`;
+}
+
+function checkCachedExpiryWithServerTime() {
+  if (!hasServerTime) return;
+  try {
+    const session = _N_jsonParse.call(JSON, localStorage.getItem('srzone_v2'));
+    if (session && session.code && session.expires && getCurrentDateStr() > session.expires) {
+      // Cached expiry says expired — ask the manifest (authoritative) before revoking.
+      verifyLicenseRemotely(session.code);
+    }
+  } catch (e) {}
 }
 
 function showGateError(msg) {
@@ -1813,6 +1838,9 @@ function showGateError(msg) {
 
 function handleRevocation(msg) {
   localStorage.removeItem('srzone_v2');
+  clearInterval(statusTick);
+  document.getElementById('desktop-mode-gate').style.display = 'none';
+  document.getElementById('status-screen').style.display = 'none';
   document.getElementById('main').style.display = 'none';
   document.getElementById('topbar').style.display = 'none';
   document.getElementById('gate').style.display = 'flex';
@@ -1826,6 +1854,7 @@ let allLessons = [];
 let unlockedLessonCount = 0;
 let isRecordedMode = false;
 let serverTimeOffset = 0; // serverMs - localMs
+let hasServerTime = false;
 let classStartTime = null;
 let classEndTime = null;
 let scheduleStatus = "loading"; // "not_started" | "holiday" | "active" | "completed" | "no_schedule"
@@ -1914,8 +1943,13 @@ async function fetchSchedule() {
 
     const dateHdr = res.headers.get('date');
     if (dateHdr) {
-      const serverMs = new Date(dateHdr).getTime() + Math.round((t1 - t0) / 2);
-      serverTimeOffset = serverMs - t1;
+      const parsedMs = new Date(dateHdr).getTime();
+      if (!isNaN(parsedMs)) {
+        const serverMs = parsedMs + Math.round((t1 - t0) / 2);
+        serverTimeOffset = serverMs - t1;
+        hasServerTime = true;
+        checkCachedExpiryWithServerTime();
+      }
     }
 
     if (res.ok) {

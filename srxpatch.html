@@ -15,6 +15,8 @@ SRXPatch design notes (read before changing the patch format):
 - Line counts use cnt() on both sides so +/- deltas equal the exact newline difference (empty text = 1 line).
 - Literal marker lines inside patched content are not escaped on purpose: markers only count when alone on a
   line with at most 3 leading spaces, and a clash aborts the patch safely. Indent such lines 4+ spaces if needed.
+- Split panel (chunks for LLMs with small context) only reads the current tab's text and never modifies it.
+  "Create tabs" adds new tabs and is undoable. Copied state of a chunk resets when the line count or file text changes.
 -->
 <html lang="en">
 <head>
@@ -55,6 +57,15 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
 .ad{background:var(--ad);padding:0 4px;border-radius:4px}.rm{background:var(--rm);padding:0 4px;border-radius:4px}
 .drop{outline:2px dashed var(--ac);outline-offset:-6px}
 #tx::selection{background:#3b6cf6;color:#fff}
+#sb{border-top:1px solid var(--bd);padding:6px 8px;max-height:40%;overflow:auto}
+#sb[hidden]{display:none}
+.sbr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#sn{width:90px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 6px;font:inherit}
+#slist .r{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:4px 0 0}
+#slist .r button{margin-top:0}
+#slist .r button.dn{background:var(--ok);border-color:var(--ok);color:#10131a;font-weight:600}
+#sx{width:100%;margin:8px 0 4px;padding:12px;font-size:16px;font-weight:600;background:var(--ac);border-color:var(--ac);color:#10131a}
+#sx:hover{filter:brightness(1.12)}
 </style>
 </head>
 <body>
@@ -62,6 +73,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
   <h1>SRXPatch</h1>
   <label><input type="checkbox" id="auto" checked> Auto-apply on paste</label>
   <label><input type="checkbox" id="acp"> Auto-copy result</label>
+  <button id="spb" title="Split the current tab into chunks of N lines">Split file</button>
 </header>
 <div id="wn" hidden></div>
 <main>
@@ -75,6 +87,15 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
       <button id="fp">◀</button><button id="fx">▶</button><button id="fa">Replace All</button><button id="fz">✕</button>
     </div>
     <textarea id="tx" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste your code here, or drop files onto this panel. Cmd/Ctrl+F opens Find &amp; Replace. Double-click a tab to rename it."></textarea>
+    <div id="sb" hidden>
+      <div class="sbr">
+        <label>Lines per chunk <input type="number" id="sn" min="1" value="1000"></label>
+        <label><input type="checkbox" id="sh" checked> Add "Part x/y" line when copying</label>
+        <button id="sm">Create tabs</button><button id="sz">✕</button>
+      </div>
+      <button id="sx" title="Copies the first part not yet marked as copied">Copy next</button>
+      <div id="slist"></div>
+    </div>
     <div id="st"><span id="sl"></span><span id="sc"></span><span id="sp"></span></div>
   </section>
   <section class="col">
@@ -340,7 +361,7 @@ function render(){
   show();
 }
 /* show() only touches the textarea when the text really differs, so rename/close-other keep scroll and caret */
-function show(){var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv()}
+function show(){var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv();if(!$("sb").hidden)splitCalc()}
 /* tab switch toggles classes in place; the tab strip is not rebuilt, so a double-click still lands on the same node */
 function pick(i){
   if(cur===i)return;cur=i;
@@ -407,6 +428,48 @@ ed.addEventListener("drop",function(e){e.preventDefault();ed.classList.remove("d
       else{files.push(mk(f.name,t));cur=files.length-1}
       render()};
     r.readAsText(f)})});
+
+/* ---------- Split into chunks ---------- */
+var sparts=[],sdone={},skey="";
+function fmtSz(b){return b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KB":(b/1048576).toFixed(2)+" MB"}
+function fmtTok(ch){var t=Math.round(ch/4);return t>=1000?(t/1000).toFixed(1)+"k":String(t)}
+function splitCalc(){
+  var f=files[cur],n=parseInt($("sn").value,10),box=$("slist"),lines=f.text.split("\n"),tot=lines.length,i,k,bytes=0,h;
+  sparts=[];
+  var key=f.id+":"+n+":"+f.text.length;if(key!==skey){skey=key;sdone={}}
+  if(!(n>=1)){box.textContent="Enter lines per chunk (1 or more).";return}
+  for(i=0;i<tot;i+=n){var t=lines.slice(i,i+n).join("\n");sparts.push({a:i+1,b:Math.min(i+n,tot),text:t,sz:new Blob([t]).size})}
+  k=sparts.length;
+  sparts.forEach(function(p){bytes+=p.sz});
+  h="<small style='color:var(--mu);display:block'>"+tot.toLocaleString()+" lines → <b>"+k+" chunk"+(k===1?"":"s")+"</b>, "+fmtSz(bytes)+" total</small>";
+  sparts.forEach(function(p,i){h+="<div class='r'><span>Part "+(i+1)+"/"+k+" · lines "+p.a+"–"+p.b+" ("+(p.b-p.a+1)+") · "+fmtSz(p.sz)+" · ~"+fmtTok(p.text.length)+" tokens</span><button data-i='"+i+"'"+(sdone[i]?" class='dn'":"")+">"+(sdone[i]?"Copied ✓":"Copy")+"</button></div>"});
+  box.innerHTML=h;
+}
+function splitMake(){
+  splitCalc();if(sparts.length<2){warn("Only one chunk. Lower the lines per chunk.");return}
+  var f=files[cur],cr=[],first=files.length,k=sparts.length;
+  sparts.forEach(function(p,i){var x=mk(f.name+".part"+(i+1),p.text);files.push(x);cr.push(x.id)});
+  pushHist({},cr,null);cur=first;render();
+  log("k","<b>Split</b> "+esc(f.name)+" into "+k+" tabs.");
+}
+$("spb").onclick=function(){var b=$("sb");b.hidden=!b.hidden;if(!b.hidden){splitCalc();$("sn").focus()}};
+$("sz").onclick=function(){$("sb").hidden=true};
+$("sn").addEventListener("input",splitCalc);
+$("sm").onclick=splitMake;
+$("sx").onclick=function(){
+  if(!sparts.length)return;
+  var i=0;while(i<sparts.length&&sdone[i])i++;
+  if(i>=sparts.length){flash(this,"All parts copied ✓");return}
+  var b=$("slist").querySelector("button[data-i='"+i+"']");
+  if(b){b.click();b.scrollIntoView({block:"nearest"})}
+};
+$("slist").addEventListener("click",function(e){
+  var b=e.target,i=b.getAttribute&&b.getAttribute("data-i");if(i===null||i===undefined)return;
+  var p=sparts[+i],f=files[cur],tot=cnt(f.text),k=sparts.length,pre="";
+  if(!p)return;
+  if($("sh").checked)pre="[Part "+(+i+1)+"/"+k+" of "+f.name+", lines "+p.a+"-"+p.b+" of "+tot+"]\n\n";
+  copyText(pre+p.text);sdone[+i]=1;b.classList.add("dn");b.textContent="Copied ✓";
+});
 
 /* ---------- Find & Replace bar (multi-line aware) ---------- */
 function grow(el){el.style.height="auto";el.style.height=Math.min(el.scrollHeight+2,120)+"px"}
@@ -490,5 +553,6 @@ document.addEventListener("visibilitychange",function(){if(document.visibilitySt
 load();render();
 })();
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"f9ce74e751c741188510d9c6f0170667","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

@@ -21,6 +21,9 @@ SRXPatch design notes (read before changing the patch format):
   any indentation difference, if the remaining non-blank lines share one uniform shift (zero allowed) and the match
   is unique. The first REPLACE line gets the file's indent when it had the patch's wrong one. Not used for
   AFTER/BEFORE or range end anchors. Logged like every other tolerant match.
+- Per-line tier (SEARCH blocks only): same trimmed text on every line, 2+ non-blank lines, unique match, but each
+  line may have its own indentation difference. Context lines in REPLACE come from the file; new lines take the
+  shift of the nearest SEARCH line with the same indentation. Always logged with the differing lines.
 - Literal marker lines inside patched content are not escaped on purpose: markers only count when alone on a
   line with at most 3 leading spaces, and a clash aborts the patch safely. Indent such lines 4+ spaces if needed.
 - Split panel (chunks for LLMs with small context) only reads the current tab's text and never modifies it.
@@ -206,6 +209,48 @@ function dkey(ln,lf){
   return null;
 }
 function dsame(a,b){return a.m===b.m&&a.p===b.p}
+function fuzzyL(c,nd,from){
+  var o=[],w=nd.length,i,j,ok,x,y,e,per,nb=0;
+  o.len=[];o.dl=[];o.tol=false;
+  for(j=0;j<w;j++)if(nd[j].trim())nb++;
+  if(w<2||nb<2)return o;
+  for(i=from;i<=c.length-w;i++){
+    per=[];ok=true;
+    for(j=0;j<w;j++){
+      x=c[i+j].trim();y=nd[j].trim();
+      if(x!==y){ok=false;break}
+      if(!x){per.push(null);continue}
+      e=dkey(lead(nd[j]),lead(c[i+j]));
+      if(!e){ok=false;break}
+      per.push(e);
+    }
+    if(ok){o.push(i);o.len.push(w);o.dl.push({m:"",p:"",per:per,nd:nd,fl:c.slice(i,i+w)})}
+  }
+  return o;
+}
+function adjL(fx,p,s,rp){
+  var d=s.dl[0],nd=d.nd,per=d.per,ptr=0,last=-1,out=[],bad=0,nw=[],k,r,j,t,best,bd,dd,e,df=[],msg;
+  for(k=0;k<rp.length&&!bad;k++){
+    r=rp[k];
+    if(!r.trim()){out.push(r);continue}
+    j=-1;
+    for(t=ptr;t<nd.length;t++)if(nd[t].trim()&&(trimR(nd[t])===trimR(r)||trimR(d.fl[t])===trimR(r))){j=t;break}
+    if(j>=0){out.push(d.fl[j]);ptr=j+1;last=j;continue}
+    best=-1;bd=1e9;
+    for(t=0;t<nd.length;t++)if(nd[t].trim()&&lead(nd[t])===lead(r)){dd=Math.abs(t-(last+0.5));if(dd<bd){bd=dd;best=t}}
+    if(best<0){best=last;if(best<0)for(t=0;t<nd.length;t++)if(nd[t].trim()){best=t;break}}
+    e=per[best];
+    if(e.m==="add")out.push(e.p+r);
+    else if(e.m==="cut"){if(r.indexOf(e.p)===0)out.push(r.slice(e.p.length));else bad=1}
+    else out.push(r);
+    if(!bad)nw.push(k+1);
+  }
+  if(bad)return "per-line indentation fix refused: a REPLACE line cannot be shifted safely.";
+  for(t=0;t<nd.length;t++)if(per[t]&&per[t].m)df.push("line "+(t+1)+": patch "+ind(lead(nd[t]))+", file "+ind(lead(d.fl[t])));
+  msg="#"+p.i+": per-line indentation match. SEARCH lines with different indentation: "+df.slice(0,6).join("; ")+(df.length>6?"; ...":"")+". Context lines came from the file; REPLACE lines "+(nw.length?nw.slice(0,10).join(", "):"none")+" are new and took the shift of the nearest SEARCH line with the same indentation. Check the result.";
+  fx.w.push(msg);
+  return out;
+}
 /* fuzzy: same trimmed text on every non-blank line AND the same indentation shift on all of them */
 function fuzzy(c,nd,from,tol){
   var o=[],i,j,k,x,y,d,e,ok,w,nb=[],nn=[];
@@ -262,17 +307,19 @@ function fuzzy1(c,nd,from){
   }
   return o;
 }
-function find(c,nd,from,nf){
+function find(c,nd,from,nf,pl){
   var s=spans(c,nd,false,from);if(s.length)return s;
   s=spans(c,nd,true,from);if(s.length)return s;
   if(!$("fix").checked)return s;
   s=fuzzy(c,nd,from,false);if(s.length)return s;
   if(!nf){s=fuzzy1(c,nd,from);if(s.length)return s}
+  if(pl){s=fuzzyL(c,nd,from);if(s.length)return s}
   return fuzzy(c,nd,from,true);
 }
 /* re-indent REPLACE by the same shift that made the SEARCH match; returns array, or a string error. uf=1 also fixes the first REPLACE line */
 function adj(fx,p,s,rp,uf){
   if(!s.dl)return rp;
+  if(s.dl[0].per)return adjL(fx,p,s,rp);
   var d=s.dl[0],f=d.f,z=-1,bad=0,ms=[],j,out;
   if(f&&uf)for(j=0;j<rp.length;j++)if(rp[j].trim()){z=j;break}
   out=rp.map(function(l,i){
@@ -339,7 +386,7 @@ function L(fx){if(!fx.lines)fx.lines=fx.text.split("\n");return fx.lines}
 function T(fx){if(fx.text===null)fx.text=fx.lines.join("\n");return fx.text}
 function setL(fx,l){fx.lines=l;fx.text=null}
 function doS(fx,p){
-  var c=L(fx),s=find(c,p.a,0);
+  var c=L(fx),s=find(c,p.a,0,0,1);
   if(s.length>1)return "SEARCH matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more context lines.";
   if(!s.length)return "SEARCH found 0 matches. "+near(c,p.a,0);
   var rp=adj(fx,p,s,p.rp,1),n=s.len?s.len[0]:p.a.length;
@@ -692,7 +739,5 @@ document.addEventListener("visibilitychange",function(){if(document.visibilitySt
 load();render();
 })();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"f9ce74e751c741188510d9c6f0170667","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"f9ce74e751c741188510d9c6f0170667","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

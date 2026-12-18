@@ -13,6 +13,14 @@ SRXPatch design notes (read before changing the patch format):
 - Prompt allows 0 context lines only for distinctive lines. SEARCH/AFTER/BEFORE and range anchors must match
   exactly once (the range END anchor must be unique anywhere after the start), so generic lines like } cost a retry.
 - Line counts use cnt() on both sides so +/- deltas equal the exact newline difference (empty text = 1 line).
+- Indent fix: only after exact and trailing-space matching fail, find() tries (1) a uniform indentation shift
+  (every non-blank line off by the same prefix) and (2) the same ignoring blank-line differences. Each needs exactly
+  one match, the file's own indentation is kept, REPLACE/insert text is shifted by the same amount, and every use is
+  logged. Range anchors must agree on the shift. A REPLACE line indented less than the SEARCH text aborts.
+- First-line fix: after the uniform-shift tier, fuzzy1() accepts a multi-line match whose first non-blank line has
+  any indentation difference, if the remaining non-blank lines share one uniform shift (zero allowed) and the match
+  is unique. The first REPLACE line gets the file's indent when it had the patch's wrong one. Not used for
+  AFTER/BEFORE or range end anchors. Logged like every other tolerant match.
 - Literal marker lines inside patched content are not escaped on purpose: markers only count when alone on a
   line with at most 3 leading spaces, and a clash aborts the patch safely. Indent such lines 4+ spaces if needed.
 - Split panel (chunks for LLMs with small context) only reads the current tab's text and never modifies it.
@@ -73,6 +81,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
   <h1>SRXPatch</h1>
   <label><input type="checkbox" id="auto" checked> Auto-apply on paste</label>
   <label><input type="checkbox" id="acp"> Auto-copy result</label>
+  <label title="If a SEARCH does not match, retry with a uniform indentation shift and blank-line tolerance. Uses are logged."><input type="checkbox" id="fix" checked> Indent fix</label>
   <button id="spb" title="Split the current tab into chunks of N lines">Split file</button>
 </header>
 <div id="wn" hidden></div>
@@ -113,6 +122,7 @@ var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@
 var PROMPT='# SRXPatch FORMAT: STRICT CODE-EDITING RULES\n\nWhen I say "SRXPatch", output ALL code changes ONLY as SRXPatch blocks (formats below). No full existing files, no line numbers, no "// ... rest of code", no explanation or text outside the code block. Put big new features in NEW files; patch only the minimal wiring into existing files.\n\nWrap all blocks in ONE fenced code block (four backticks if the code contains triple backticks). Every marker must start its own line. @@FILE stays in effect for the following blocks until a new @@FILE.\n\nPICK THE CHEAPEST SAFE BLOCK:\n- Pure addition (new function, CSS rule, import): AFTER or BEFORE with a unique anchor. The anchor is not repeated in REPLACE.\n- Changing or deleting up to 5 lines: SEARCH containing only the lines that change (empty REPLACE deletes). Add 1 context line only if a changed line is generic (e.g. "}", "return;", common CSS) and may appear more than once. Any context lines in SEARCH MUST be re-emitted in REPLACE.\n- Rewriting 6+ lines, or deleting 5+ lines: SEARCH_RANGE. Anchors: 1 distinctive line each (function signature, unique statement); use 2-3 lines when the line is generic. The end anchor must be unique anywhere after the start anchor.\n- Never rewrite a whole function or block to change a few lines inside it: use several small SEARCH blocks.\n- Never start or end an anchor or SEARCH with blank lines; in REPLACE keep blank lines only when they are part of the change.\n\nA) SEARCH\n@@FILE path/file.ext\n@@SEARCH\nexact existing lines\n@@REPLACE\nreplacement lines\n@@END\n\nB) SEARCH_RANGE (REPLACE replaces the WHOLE region including the anchors, so re-emit any anchor lines you keep; empty REPLACE deletes the region)\n@@FILE path/file.ext\n@@SEARCH_RANGE\nstart anchor line(s)\n@@TO\nend anchor line(s)\n@@REPLACE\nreplacement\n@@END\n\nC) INSERT (@@AFTER or @@BEFORE; the anchor stays untouched)\n@@FILE path/file.ext\n@@AFTER\nunique anchor line(s)\n@@REPLACE\nnew lines to insert\n@@END\n\nD) NEW FILE (empty SEARCH)\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\nfull contents\n@@END\n\nRules: copy anchors verbatim incl. indentation; every SEARCH/AFTER/BEFORE text and the range start must be unique in the file; blocks are self-contained and non-overlapping; every block ends with @@END.\n';
 function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
 function lineSpan(x){return cnt(x)}
+PROMPT+='Indentation is significant: copy every anchor and SEARCH line character-for-character from the code I gave you, including the leading spaces of the FIRST line. Never retype from memory, never trim or re-indent. Keep REPLACE lines at the same indentation level as the code they replace. Prefer short anchors (AFTER/BEFORE, or SEARCH_RANGE with 1-line anchors) over long multi-line SEARCH blocks.\n';
 function mk(name,text){return {id:++uid,name:name,text:text,n:cnt(text)}}
 function byId(id){for(var i=0;i<files.length;i++)if(files[i].id===id)return files[i]}
 function reEsc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
@@ -187,7 +197,114 @@ function spans(c,nd,rs,from){
   }
   return o;
 }
-function find(c,nd,from){var s=spans(c,nd,false,from);return s.length?s:spans(c,nd,true,from)}
+function lead(x){return /^[ \t]*/.exec(x)[0]}
+function ind(s){var t=s.split("\t").length-1,sp=s.length-t;return (sp?sp+" space"+(sp>1?"s":""):"")+(sp&&t?" + ":"")+(t?t+" tab"+(t>1?"s":""):"")||"no indent"}
+function dkey(ln,lf){
+  if(lf===ln)return {m:"",p:""};
+  if(lf.length>ln.length&&lf.slice(lf.length-ln.length)===ln)return {m:"add",p:lf.slice(0,lf.length-ln.length)};
+  if(ln.length>lf.length&&ln.slice(ln.length-lf.length)===lf)return {m:"cut",p:ln.slice(0,ln.length-lf.length)};
+  return null;
+}
+function dsame(a,b){return a.m===b.m&&a.p===b.p}
+/* fuzzy: same trimmed text on every non-blank line AND the same indentation shift on all of them */
+function fuzzy(c,nd,from,tol){
+  var o=[],i,j,k,x,y,d,e,ok,w,nb=[],nn=[];
+  o.len=[];o.dl=[];o.tol=tol;
+  if(!tol){
+    w=nd.length;
+    for(i=from;i<=c.length-w;i++){
+      d=null;ok=true;
+      for(j=0;j<w;j++){
+        x=c[i+j].trim();y=nd[j].trim();
+        if(!x||!y){if(x!==y){ok=false;break}continue}
+        if(x!==y){ok=false;break}
+        e=dkey(lead(nd[j]),lead(c[i+j]));
+        if(!e){ok=false;break}
+        if(!d)d=e;else if(!dsame(d,e)){ok=false;break}
+      }
+      if(ok&&d){o.push(i);o.len.push(w);o.dl.push(d)}
+    }
+    return o;
+  }
+  for(j=0;j<nd.length;j++)if(nd[j].trim())nn.push(nd[j]);
+  if(!nn.length)return o;
+  for(i=from;i<c.length;i++)if(c[i].trim())nb.push(i);
+  for(k=0;k+nn.length<=nb.length;k++){
+    d=null;ok=true;
+    for(j=0;j<nn.length;j++){
+      x=c[nb[k+j]];
+      if(x.trim()!==nn[j].trim()){ok=false;break}
+      e=dkey(lead(nn[j]),lead(x));
+      if(!e){ok=false;break}
+      if(!d)d=e;else if(!dsame(d,e)){ok=false;break}
+    }
+    if(ok){o.push(nb[k]);o.len.push(nb[k+nn.length-1]-nb[k]+1);o.dl.push(d)}
+  }
+  return o;
+}
+/* first-line tier: first non-blank line may differ in indentation, the rest must share one uniform shift */
+function fuzzy1(c,nd,from){
+  var o=[],w=nd.length,i,j,d,e,ok,k0=-1,x,y;
+  o.len=[];o.dl=[];o.tol=false;
+  for(j=0;j<w;j++)if(nd[j].trim()){k0=j;break}
+  if(k0<0||w<2)return o;
+  for(i=from;i<=c.length-w;i++){
+    d=null;ok=true;
+    for(j=0;j<w;j++){
+      x=c[i+j].trim();y=nd[j].trim();
+      if(x!==y){ok=false;break}
+      if(!x||j===k0)continue;
+      e=dkey(lead(nd[j]),lead(c[i+j]));
+      if(!e){ok=false;break}
+      if(!d)d=e;else if(!dsame(d,e)){ok=false;break}
+    }
+    if(ok&&d){o.push(i);o.len.push(w);o.dl.push({m:d.m,p:d.p,f:{a:lead(nd[k0]),b:lead(c[i+k0])}})}
+  }
+  return o;
+}
+function find(c,nd,from,nf){
+  var s=spans(c,nd,false,from);if(s.length)return s;
+  s=spans(c,nd,true,from);if(s.length)return s;
+  if(!$("fix").checked)return s;
+  s=fuzzy(c,nd,from,false);if(s.length)return s;
+  if(!nf){s=fuzzy1(c,nd,from);if(s.length)return s}
+  return fuzzy(c,nd,from,true);
+}
+/* re-indent REPLACE by the same shift that made the SEARCH match; returns array, or a string error. uf=1 also fixes the first REPLACE line */
+function adj(fx,p,s,rp,uf){
+  if(!s.dl)return rp;
+  var d=s.dl[0],f=d.f,z=-1,bad=0,ms=[],j,out;
+  if(f&&uf)for(j=0;j<rp.length;j++)if(rp[j].trim()){z=j;break}
+  out=rp.map(function(l,i){
+    if(!l.trim())return l;
+    if(i===z&&lead(l)===f.a)return f.b+l.slice(f.a.length);
+    if(d.m==="add")return d.p+l;
+    if(d.m==="cut"){if(l.indexOf(d.p)===0)return l.slice(d.p.length);bad=1}
+    return l;
+  });
+  if(bad)return "indentation fix refused: a REPLACE line is indented less than the SEARCH text, so it cannot be shifted safely.";
+  if(d.m==="add")ms.push("patch was missing "+ind(d.p)+" of indentation");
+  else if(d.m==="cut")ms.push("patch had "+ind(d.p)+" too much indentation");
+  if(f)ms.push("the first line of the patch had "+ind(f.a)+" but the file has "+ind(f.b));
+  if(s.tol)ms.push("blank-line differences ignored");
+  if(!ms.length)return out;
+  fx.w.push("#"+p.i+": tolerant match ("+ms.join("; ")+"). The file's own indentation was kept and the new lines were shifted to match.");
+  return out;
+}
+/* first visible difference between a patch block and the file at the closest location */
+function why(c,nd,at){
+  var j,a,b,t;
+  for(j=0;j<nd.length&&at+j<c.length;j++){
+    a=c[at+j];b=nd[j];
+    if(a===b||trimR(a)===trimR(b))continue;
+    t="patch line "+(j+1)+": ";
+    if(!a.trim()||!b.trim())return t+(b.trim()?"the file has a blank line here but the patch has code.":"the patch has a blank line but the file has code.");
+    if(a.trim()===b.trim())return t+"indentation differs (file: "+ind(lead(a))+", patch: "+ind(lead(b))+")."+($("fix").checked?" Not auto-fixed: the difference is not the same on every line.":"");
+    if(/[\u00a0\u2000-\u200b\u202f\u3000\ufeff]/.test(b))return t+"the patch contains a non-breaking or invisible space.";
+    return t+"the text itself differs.";
+  }
+  return "";
+}
 function near(c,nd,from){
   var w=nd.length,nt=nd.map(function(x){return x.trim()}),tot=0,j,i,bi=-1,best=-1,sc,x,ct;
   nt.forEach(function(x){if(x)tot++});
@@ -199,7 +316,8 @@ function near(c,nd,from){
       else if(x.length>=20&&nt[j].length>=20){var k=0,mm=Math.min(x.length,nt[j].length);while(k<mm&&x.charCodeAt(k)===nt[j].charCodeAt(k))k++;if(k>=Math.max(20,mm*.6))sc+=.5}}
     if(sc>best){best=sc;bi=i}}
   var pv="",q;for(q=bi;q<bi+w;q++)if(c[q].trim()){pv=c[q].trim();break}
-  return "Closest match ~"+Math.round(100*best/tot)+"% similar at line "+(bi+1)+": '"+pv.slice(0,60)+"'";
+  var wy=why(c,nd,bi);
+  return "Closest match ~"+Math.round(100*best/tot)+"% similar at line "+(bi+1)+": '"+pv.slice(0,60)+"'."+(wy?" Difference: "+wy:"");
 }
 function expand(rs,a){
   if(rs.indexOf("$")<0)return rs;
@@ -224,19 +342,24 @@ function doS(fx,p){
   var c=L(fx),s=find(c,p.a,0);
   if(s.length>1)return "SEARCH matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more context lines.";
   if(!s.length)return "SEARCH found 0 matches. "+near(c,p.a,0);
+  var rp=adj(fx,p,s,p.rp,1),n=s.len?s.len[0]:p.a.length;
+  if(typeof rp==="string")return rp;
   fx.at.push(s[0]+1);
-  setL(fx,c.slice(0,s[0]).concat(p.rp,c.slice(s[0]+p.a.length)));fx.ad+=p.rp.length;fx.rm+=p.a.length;
+  setL(fx,c.slice(0,s[0]).concat(rp,c.slice(s[0]+n)));fx.ad+=rp.length;fx.rm+=n;
 }
 function doR(fx,p){
   if(!p.a.length||!p.b.length)return "SEARCH_RANGE needs lines on both sides of @@TO.";
   var c=L(fx),s1=find(c,p.a,0);
   if(s1.length!==1)return "range start anchor matched "+s1.length+" times. "+(s1.length?"":near(c,p.a,0));
-  var af=s1[0]+p.a.length,s2=find(c,p.b,af);
+  var af=s1[0]+(s1.len?s1.len[0]:p.a.length),s2=find(c,p.b,af,1);
   if(s2.length!==1)return "range end anchor matched "+s2.length+" times after line "+(s1[0]+1)+". "+(s2.length?"":near(c,p.b,af));
-  var end=s2[0]+p.b.length;
+  var end=s2[0]+(s2.len?s2.len[0]:p.b.length),d1=s1.dl?s1.dl[0]:null,d2=s2.dl?s2.dl[0]:null;
+  if((d1&&d1.m||d2&&d2.m)&&!(d1&&d2&&dsame(d1,d2)))return "range start and end anchors differ from the file's indentation by different amounts; refusing to guess.";
   if(end-s1[0]>300)fx.w.push("⚠ #"+p.i+": range spans "+(end-s1[0])+" lines (from line "+(s1[0]+1)+"). Check it landed where you expect.");
+  var rp=adj(fx,p,s1.dl?s1:s2,p.rp,1);
+  if(typeof rp==="string")return rp;
   fx.at.push(s1[0]+1);
-  setL(fx,c.slice(0,s1[0]).concat(p.rp,c.slice(end)));fx.ad+=p.rp.length;fx.rm+=end-s1[0];
+  setL(fx,c.slice(0,s1[0]).concat(rp,c.slice(end)));fx.ad+=rp.length;fx.rm+=end-s1[0];
 }
 function doX(fx,p){
   if(!p.a.length)return "empty regex.";
@@ -257,9 +380,11 @@ function doI(fx,p,after){
   var c=L(fx),s=find(c,p.a,0);
   if(s.length>1)return "anchor matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more anchor lines.";
   if(!s.length)return "anchor found 0 matches. "+near(c,p.a,0);
-  var at=after?s[0]+p.a.length:s[0];
+  var rp=adj(fx,p,s,p.rp);
+  if(typeof rp==="string")return rp;
+  var at=after?s[0]+(s.len?s.len[0]:p.a.length):s[0];
   fx.at.push(at+1);
-  setL(fx,c.slice(0,at).concat(p.rp,c.slice(at)));fx.ad+=p.rp.length;
+  setL(fx,c.slice(0,at).concat(rp,c.slice(at)));fx.ad+=rp.length;
 }
 function run(P,dry,raw){
   var st={},ord=[],errs=[],notes=[],seen={},ren=null;
@@ -361,7 +486,7 @@ function render(){
   show();
 }
 /* show() only touches the textarea when the text really differs, so rename/close-other keep scroll and caret */
-function show(){var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv();if(!$("sb").hidden)splitCalc()}
+function show(){fsel=null;var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv();if(!$("sb").hidden)splitCalc()}
 /* tab switch toggles classes in place; the tab strip is not rebuilt, so a double-click still lands on the same node */
 function pick(i){
   if(cur===i)return;cur=i;
@@ -382,7 +507,7 @@ function stats(){
     $("sp").textContent="Line: "+lineAt(t,p).toLocaleString()+"  Col: "+(p-ls+1);
   });
 }
-function sync(v){dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};stats();dfc();sv()}
+function sync(v){fsel=null;dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};stats();dfc();sv()}
 function copyText(s){
   return (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(s):Promise.reject()).catch(function(){
     var t=document.createElement("textarea");t.value=s;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(e){}t.remove()});
@@ -391,6 +516,7 @@ function flash(b,m){var o=b.textContent;b.textContent=m;setTimeout(function(){b.
 
 /* ---------- editor events ---------- */
 var tx=$("tx");
+var fsel=null;
 tx.addEventListener("input",function(){
   var v=tx.value;
   if(v.indexOf("\r")>-1){var s=tx.selectionStart,e=tx.selectionEnd,ns=v.slice(0,s).replace(/\r\n?/g,"\n").length,ne=v.slice(0,e).replace(/\r\n?/g,"\n").length;
@@ -398,6 +524,19 @@ tx.addEventListener("input",function(){
   big(v.length);sync(v);
 });
 ["keyup","click"].forEach(function(e){tx.addEventListener(e,stats)});
+/* after Find the editor keeps focus (so the match stays highlighted); Enter in the editor continues only while Find's own selection is untouched */
+tx.addEventListener("keydown",function(e){
+  if(e.key!=="Enter"||e.ctrlKey||e.metaKey||e.altKey||$("fb").hidden||!fsel)return;
+  if(tx.selectionStart!==fsel.s||tx.selectionEnd!==fsel.e)return;
+  e.preventDefault();fstep(e.shiftKey?-1:1);
+});
+document.addEventListener("keydown",function(e){
+  var k=e.key.toLowerCase();
+  if(k==="f3"||((e.metaKey||e.ctrlKey)&&!e.altKey&&k==="g")){
+    e.preventDefault();
+    if($("fb").hidden)openFind();else fstep(e.shiftKey?-1:1);
+  }
+});
 tx.addEventListener("keydown",function(e){
   if(e.key!=="Tab"||e.ctrlKey||e.metaKey||e.altKey)return;
   e.preventDefault();
@@ -514,7 +653,7 @@ function fstep(d){
   tx.focus();tx.setSelectionRange(res.index,res.index+res[0].length);stats();
   var lh=parseFloat(getComputedStyle(tx).lineHeight)||19.5,y=(lineAt(t,res.index)-1)*lh+10;
   if(y<tx.scrollTop+lh||y>tx.scrollTop+tx.clientHeight-2*lh)tx.scrollTop=Math.max(0,y-tx.clientHeight/2+lh/2);
-  $("fi").focus();
+  fsel={s:res.index,e:res.index+res[0].length};
 }
 function fall(){
   var re,f=files[cur],t=f.text,rx=$("fr").classList.contains("on"),rs=rx?unesc($("ri").value):$("ri").value,ad=0,rm=0,c=0;
@@ -527,7 +666,7 @@ function fall(){
 }
 function openFind(){
   var b=$("fb"),fi=$("fi");b.hidden=false;
-  if(document.activeElement===tx){var s=files[cur].text.slice(tx.selectionStart,tx.selectionEnd);if(s&&s.length<1000)fi.value=s}
+  if(document.activeElement===tx&&!(fsel&&tx.selectionStart===fsel.s&&tx.selectionEnd===fsel.e)){var s=files[cur].text.slice(tx.selectionStart,tx.selectionEnd);if(s&&s.length<1000)fi.value=s}
   grow(fi);grow($("ri"));fi.focus();fi.select();fcount();
 }
 function closeFind(){$("fb").hidden=true;tx.focus()}
@@ -553,6 +692,7 @@ document.addEventListener("visibilitychange",function(){if(document.visibilitySt
 load();render();
 })();
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"f9ce74e751c741188510d9c6f0170667","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"f9ce74e751c741188510d9c6f0170667","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

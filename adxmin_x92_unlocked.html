@@ -57,7 +57,7 @@ input[type=date],input[type=time],input[type=datetime-local]{color-scheme:inheri
 .k.exp .code{color:var(--sub);text-decoration:line-through}
 .code{width:100%;border:none;background:transparent;outline:none;font:700 17px/1.3 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.01em;min-height:30px;padding:0 2px}
 .r2{display:flex;align-items:center;gap:8px}
-.mode{height:34px;padding:0 10px;border:none;border-radius:8px;background:var(--accbg);color:var(--acc2);font:700 11px/1 inherit;cursor:pointer;white-space:nowrap;flex:none}
+.mode{height:32px;padding:0 8px;margin-right:auto;border:none;border-radius:8px;background:transparent;color:var(--sub);opacity:.75;font:600 10px/1 inherit;cursor:pointer;white-space:nowrap;flex:none}.mode:hover,.mode:focus-visible{opacity:1;color:var(--acc2)}
 .dt{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
 .dt input,.r2 input[type=time]{border:none;background:transparent;outline:none;font:500 15px/1.3 inherit;font-variant-numeric:tabular-nums;min-height:34px;min-width:0}
 .dt input{flex:1}
@@ -258,7 +258,6 @@ function renderKeys(){
     return `<div class="k${s.ex?' exp':''}${isOpen?' open':''}" data-i="${i}">
   <input class="code" data-f="code" value="${esc(k.code)}" placeholder="Key code" enterkeyhint="next" autocapitalize="off" spellcheck="false" aria-label="Key code">
   <div class="r2">
-    <button type="button" class="mode kc-mode" data-a="mode" title="Switch between start date and course day">${k._m==='day'?'DAY #':'DATE'} ⇄</button>
     <div class="dt kc-date">
       ${k._m==='day'
         ? `<input type="number" min="1" inputmode="numeric" data-f="dayNo" value="${k._n||1}" enterkeyhint="next" aria-label="Course day">`
@@ -269,8 +268,8 @@ function renderKeys(){
     <input type="time" data-f="studyTime" value="${esc(k.studyTime||'')}" enterkeyhint="next" aria-label="Study time (NPT)">
   </div>
   <div class="r3">
-    <span class="stt ${s.cls}">${esc(s.txt)}</span>
-    <button class="b${s.live?' live':' p'}" data-a="win7" title="Activate fresh 7-minute login window & copy key">+7m</button>
+    <button type="button" class="mode" data-a="mode" title="Switch between start date and course day">${k._m==='day'?'DAY #':'DATE'} ⇄</button>
+    <button class="b${s.live?' live':' p'}" data-a="win7" title="${esc(s.txt)} — tap for a fresh 7-minute window & copy key">+7m</button>
     <button class="b" data-a="copy" title="Copy code">Copy</button>
     <button class="b${isOpen?' on':''}" data-a="adv" title="Window, expiry, duplicate, delete" aria-expanded="${isOpen}">⋯</button>
   </div>

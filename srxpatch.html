@@ -5,6 +5,8 @@ SRXPatch design notes (read before changing the patch format):
   patches are not reviewed, and a regex can match exactly once yet still span the wrong region, so nothing
   would catch it. Range anchors are exact lines, must be unique, and a miss aborts with nothing changed.
   A range also costs only ~4 anchor lines however long the region is, and LLMs often botch regex escaping.
+- Fragment tier (last resort, SEARCH/AFTER/BEFORE, single line, 12+ chars, unique in the whole file, 
+  only with "Indent fix" on): replaces only the matched fragment, keeps the rest of the line, always logged.
 - The REGEX parser/engine is still here so old patches keep working. It is just not in the prompt.
 - Thresholds: SEARCH up to 5 lines, SEARCH_RANGE at 6+ (or 5+ deleted). Below that a range saves almost
   nothing, and one bad anchor means a retry that costs far more than the line saved.
@@ -125,6 +127,7 @@ var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@
 var PROMPT='# SRXPatch FORMAT: STRICT CODE-EDITING RULES\n\nWhen I say "SRXPatch", output ALL code changes ONLY as SRXPatch blocks (formats below). No full existing files, no line numbers, no "// ... rest of code", no explanation or text outside the code block. Put big new features in NEW files; patch only the minimal wiring into existing files.\n\nWrap all blocks in ONE fenced code block (four backticks if the code contains triple backticks). Every marker must start its own line. @@FILE stays in effect for the following blocks until a new @@FILE.\n\nPICK THE CHEAPEST SAFE BLOCK:\n- Pure addition (new function, CSS rule, import): AFTER or BEFORE with a unique anchor. The anchor is not repeated in REPLACE.\n- Changing or deleting up to 5 lines: SEARCH containing only the lines that change (empty REPLACE deletes). Add 1 context line only if a changed line is generic (e.g. "}", "return;", common CSS) and may appear more than once. Any context lines in SEARCH MUST be re-emitted in REPLACE.\n- Rewriting 6+ lines, or deleting 5+ lines: SEARCH_RANGE. Anchors: 1 distinctive line each (function signature, unique statement); use 2-3 lines when the line is generic. The end anchor must be unique anywhere after the start anchor.\n- Never rewrite a whole function or block to change a few lines inside it: use several small SEARCH blocks.\n- Never start or end an anchor or SEARCH with blank lines; in REPLACE keep blank lines only when they are part of the change.\n\nA) SEARCH\n@@FILE path/file.ext\n@@SEARCH\nexact existing lines\n@@REPLACE\nreplacement lines\n@@END\n\nB) SEARCH_RANGE (REPLACE replaces the WHOLE region including the anchors, so re-emit any anchor lines you keep; empty REPLACE deletes the region)\n@@FILE path/file.ext\n@@SEARCH_RANGE\nstart anchor line(s)\n@@TO\nend anchor line(s)\n@@REPLACE\nreplacement\n@@END\n\nC) INSERT (@@AFTER or @@BEFORE; the anchor stays untouched)\n@@FILE path/file.ext\n@@AFTER\nunique anchor line(s)\n@@REPLACE\nnew lines to insert\n@@END\n\nD) NEW FILE (empty SEARCH)\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\nfull contents\n@@END\n\nRules: copy anchors verbatim incl. indentation; every SEARCH/AFTER/BEFORE text and the range start must be unique in the file; blocks are self-contained and non-overlapping; every block ends with @@END.\n';
 function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
 function lineSpan(x){return cnt(x)}
+PROMPT+='A SEARCH/anchor may be a unique fragment of a long line; only that fragment is replaced. Never repeat unchanged parts of long lines.\n';
 PROMPT+='Indentation is significant: copy every anchor and SEARCH line character-for-character from the code I gave you, including the leading spaces of the FIRST line. Never retype from memory, never trim or re-indent. Keep REPLACE lines at the same indentation level as the code they replace. Prefer short anchors (AFTER/BEFORE, or SEARCH_RANGE with 1-line anchors) over long multi-line SEARCH blocks.\n';
 function mk(name,text){return {id:++uid,name:name,text:text,n:cnt(text)}}
 function byId(id){for(var i=0;i<files.length;i++)if(files[i].id===id)return files[i]}
@@ -201,6 +204,21 @@ function spans(c,nd,rs,from){
   return o;
 }
 function lead(x){return /^[ \t]*/.exec(x)[0]}
+function shiftX(rp,fl,from){
+  var i,ok=true,o=rp.slice();
+  if(!fl)return o;
+  for(i=from;i<o.length;i++)if(o[i].trim()&&o[i].indexOf(fl)!==0){ok=false;break}
+  if(ok)return o;
+  for(i=from;i<o.length;i++)if(o[i].trim())o[i]=fl+o[i];
+  return o;
+}
+function subHit(c,a){
+  if(a.length!==1)return null;
+  var ld=lead(a[0]),q=a[0].slice(ld.length),h=[],i,k;
+  if(q.trim().length<12)return null;
+  for(i=0;i<c.length;i++){k=-1;while((k=c[i].indexOf(q,k+1))>-1)h.push([i,k])}
+  return h.length===1?{i:h[0][0],k:h[0][1],q:q,ld:ld}:null;
+}
 function ind(s){var t=s.split("\t").length-1,sp=s.length-t;return (sp?sp+" space"+(sp>1?"s":""):"")+(sp&&t?" + ":"")+(t?t+" tab"+(t>1?"s":""):"")||"no indent"}
 function dkey(ln,lf){
   if(lf===ln)return {m:"",p:""};
@@ -347,6 +365,7 @@ function why(c,nd,at){
     t="patch line "+(j+1)+": ";
     if(!a.trim()||!b.trim())return t+(b.trim()?"the file has a blank line here but the patch has code.":"the patch has a blank line but the file has code.");
     if(a.trim()===b.trim())return t+"indentation differs (file: "+ind(lead(a))+", patch: "+ind(lead(b))+")."+($("fix").checked?" Not auto-fixed: the difference is not the same on every line.":"");
+    if(a.trim().indexOf(b.trim())===0)return t+"the patch line is cut short; the file line continues with '"+a.trim().slice(b.trim().length,b.trim().length+40)+"'. Copy complete lines.";
     if(/[\u00a0\u2000-\u200b\u202f\u3000\ufeff]/.test(b))return t+"the patch contains a non-breaking or invisible space.";
     return t+"the text itself differs.";
   }
@@ -388,7 +407,15 @@ function setL(fx,l){fx.lines=l;fx.text=null}
 function doS(fx,p){
   var c=L(fx),s=find(c,p.a,0,0,1);
   if(s.length>1)return "SEARCH matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more context lines.";
-  if(!s.length)return "SEARCH found 0 matches. "+near(c,p.a,0);
+  if(!s.length){
+    var h=$("fix").checked&&subHit(c,p.a);
+    if(!h)return "SEARCH found 0 matches. "+near(c,p.a,0);
+    var r=p.rp.slice();if(r.length&&r[0].indexOf(h.ld)===0)r[0]=r[0].slice(h.ld.length);
+    r=shiftX(r,lead(c[h.i]),1);
+    var nl=(c[h.i].slice(0,h.k)+r.join("\n")+c[h.i].slice(h.k+h.q.length)).split("\n");
+    fx.w.push("#"+p.i+": partial-line match at line "+(h.i+1)+". Only the matched text was replaced; the rest of that line was kept.");
+    fx.at.push(h.i+1);setL(fx,c.slice(0,h.i).concat(nl,c.slice(h.i+1)));fx.ad+=nl.length;fx.rm+=1;return;
+  }
   var rp=adj(fx,p,s,p.rp,1),n=s.len?s.len[0]:p.a.length;
   if(typeof rp==="string")return rp;
   fx.at.push(s[0]+1);
@@ -426,7 +453,13 @@ function doI(fx,p,after){
   if(!p.rp.length)return nm+" has nothing to insert.";
   var c=L(fx),s=find(c,p.a,0);
   if(s.length>1)return "anchor matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more anchor lines.";
-  if(!s.length)return "anchor found 0 matches. "+near(c,p.a,0);
+  if(!s.length){
+    var h=$("fix").checked&&subHit(c,p.a);
+    if(!h)return "anchor found 0 matches. "+near(c,p.a,0);
+    s=[h.i];
+    p=Object.assign({},p,{rp:shiftX(p.rp,lead(c[h.i]),0)});
+    fx.w.push("#"+p.i+": anchor matched as a partial line at line "+(h.i+1)+"; the whole line was used as the anchor.");
+  }
   var rp=adj(fx,p,s,p.rp);
   if(typeof rp==="string")return rp;
   var at=after?s[0]+(s.len?s.len[0]:p.a.length):s[0];

@@ -30,12 +30,16 @@ SRXPatch design notes (read before changing the patch format):
   line with at most 3 leading spaces, and a clash aborts the patch safely. Indent such lines 4+ spaces if needed.
 - Split panel (chunks for LLMs with small context) only reads the current tab's text and never modifies it.
   "Create tabs" adds new tabs and is undoable. Copied state of a chunk resets when the line count or file text changes.
+- Span tier (SEARCH only, "Indent fix" on): multi-line SEARCH whose first line is the end of a file line and/or
+  last line is the start of one. Must be unique. Text outside the match is kept. Always logged.
+- Fix panel: after an abort, one failed block at a time is swapped inside the patch box, then everything is
+  dry-run again. Nothing is applied until every block matches.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>SRXPatch</title>
-<meta name="claude:search" content="SRXPatch is a fast browser text editor for applying LLM-generated SRXPatch blocks (@@FILE, @@SEARCH, @@SEARCH_RANGE, @@REPLACE) to pasted code, with a CotEditor-style multi-line find and replace bar, undo, 24-hour autosave and a changed-lines counter. Dark theme.">
+<meta name="claude:search" content="SRXPatch is a fast browser text editor for applying LLM-generated SRXPatch blocks (@@FILE, @@SEARCH, @@SEARCH_RANGE, @@REPLACE) to pasted code, with a CotEditor-style multi-line find and replace bar, undo, autosave and a changed-lines counter. Dark theme.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#15181e;--pn:#1d2128;--tx:#e6e9ef;--mu:#8b93a5;--bd:#2d333e;--ac:#6b93ff;--ok:#4cc58a;--er:#ff7272;--ad:#16311f;--rm:#3a1c1c;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -79,6 +83,13 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
 #slist .r button.dn{background:var(--ok);border-color:var(--ok);color:#10131a;font-weight:600}
 #sx{width:100%;margin:8px 0 4px;padding:12px;font-size:16px;font-weight:600;background:var(--ac);border-color:var(--ac);color:#10131a}
 #sx:hover{filter:brightness(1.12)}
+#fbox{flex:0 1 auto;min-height:0;max-height:60%;overflow:auto;padding:8px 12px;border-bottom:1px solid var(--bd)}
+#fbox[hidden]{display:none}
+#pv{flex:1;min-height:0;width:100%;border:0;background:#fff}
+#ftabs{display:flex;gap:5px;flex-wrap:wrap}
+#ferr{color:var(--er);font-size:12px;margin:6px 0;word-break:break-word}
+#fold{max-height:110px;overflow:auto;margin:0 0 6px;padding:6px 8px;background:var(--bg);border-radius:6px;font-size:12px}
+#fnew{display:block;flex:none;height:110px;margin-bottom:6px;border:1px solid var(--bd);border-radius:6px;background:var(--bg)}
 </style>
 </head>
 <body>
@@ -88,6 +99,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
   <label><input type="checkbox" id="acp"> Auto-copy result</label>
   <label title="If a SEARCH does not match, retry with a uniform indentation shift and blank-line tolerance. Uses are logged."><input type="checkbox" id="fix" checked> Indent fix</label>
   <button id="spb" title="Split the current tab into chunks of N lines">Split file</button>
+  <button id="pvb" title="Render the current tab as an HTML page" hidden>Preview</button>
 </header>
 <div id="wn" hidden></div>
 <main>
@@ -101,6 +113,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
       <button id="fp">◀</button><button id="fx">▶</button><button id="fa">Replace All</button><button id="fz">✕</button>
     </div>
     <textarea id="tx" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste your code here, or drop files onto this panel. Cmd/Ctrl+F opens Find &amp; Replace. Double-click a tab to rename it."></textarea>
+    <iframe id="pv" title="Preview" sandbox="allow-scripts allow-forms allow-modals" hidden></iframe>
     <div id="sb" hidden>
       <div class="sbr">
         <label>Lines per chunk <input type="number" id="sn" min="1" value="1000"></label>
@@ -116,13 +129,20 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
     <div class="hd"><span>Paste the LLM response</span><button id="pr">Copy LLM prompt</button><button id="dry">Dry run</button><button class="p" id="ap">Apply</button></div>
     <textarea id="pt" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste the whole AI reply here (⌘/Ctrl+Enter applies). SRXPatch blocks: @@FILE / @@SEARCH | @@SEARCH_RANGE + @@TO | @@AFTER | @@BEFORE / @@REPLACE / @@END"></textarea>
     <div class="hd"><span id="sum">No patches applied yet</span><button id="un" title="Reverts the last apply, Replace All or paste. After a patch apply it also puts the patch text back in the box.">Undo</button><button id="cl">Clear log</button></div>
+    <div id="fbox" hidden>
+      <div id="ftabs"></div>
+      <div id="ferr"></div>
+      <pre id="fold"></pre>
+      <textarea id="fnew" wrap="off" spellcheck="false" placeholder="Paste the corrected block for the selected number"></textarea>
+      <button class="p" id="fgo">Replace block</button> <button id="fcopy">Copy fix request</button> <button id="fclose">✕</button>
+    </div>
     <div id="log"></div>
   </section>
 </main>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)},files=[],cur=0,hist=[],uid=0,n=1,raf=0,ft=0,dirty=false,MAXF=20*1048576,lc={t:null};
-var KEY="srxpatch.v1",TTL=864e5,CAP=4e6,svt=0,svw=false;
+var KEY="srxpatch.v1",CAP=4e6,svt=0,svw=false;
 var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@SEARCH\s*$/,R=/^ {0,3}@@SEARCH_RANGE\s*$/,T_=/^ {0,3}@@TO\s*$/,X=/^ {0,3}@@REGEX\s*$/,AF=/^ {0,3}@@AFTER\s*$/,BF=/^ {0,3}@@BEFORE\s*$/,FL=/^ {0,3}@@FLAGS[:\s]*([a-z]*)\s*$/,D=/^ {0,3}@@REPLACE\s*$/,E=/^ {0,3}@@END\s*$/;
 var PROMPT='# SRXPatch FORMAT: STRICT CODE-EDITING RULES\n\nWhen I say "SRXPatch", output ALL code changes ONLY as SRXPatch blocks (formats below). No full existing files, no line numbers, no "// ... rest of code", no explanation or text outside the code block. Put big new features in NEW files; patch only the minimal wiring into existing files.\n\nWrap all blocks in ONE fenced code block (four backticks if the code contains triple backticks). Every marker must start its own line. @@FILE stays in effect for the following blocks until a new @@FILE.\n\nPICK THE CHEAPEST SAFE BLOCK:\n- Pure addition (new function, CSS rule, import): AFTER or BEFORE with a unique anchor. The anchor is not repeated in REPLACE.\n- Changing or deleting up to 5 lines: SEARCH containing only the lines that change (empty REPLACE deletes). Add 1 context line only if a changed line is generic (e.g. "}", "return;", common CSS) and may appear more than once. Any context lines in SEARCH MUST be re-emitted in REPLACE.\n- Rewriting 6+ lines, or deleting 5+ lines: SEARCH_RANGE. Anchors: 1 distinctive line each (function signature, unique statement); use 2-3 lines when the line is generic. The end anchor must be unique anywhere after the start anchor.\n- Never rewrite a whole function or block to change a few lines inside it: use several small SEARCH blocks.\n- Never start or end an anchor or SEARCH with blank lines; in REPLACE keep blank lines only when they are part of the change.\n\nA) SEARCH\n@@FILE path/file.ext\n@@SEARCH\nexact existing lines\n@@REPLACE\nreplacement lines\n@@END\n\nB) SEARCH_RANGE (REPLACE replaces the WHOLE region including the anchors, so re-emit any anchor lines you keep; empty REPLACE deletes the region)\n@@FILE path/file.ext\n@@SEARCH_RANGE\nstart anchor line(s)\n@@TO\nend anchor line(s)\n@@REPLACE\nreplacement\n@@END\n\nC) INSERT (@@AFTER or @@BEFORE; the anchor stays untouched)\n@@FILE path/file.ext\n@@AFTER\nunique anchor line(s)\n@@REPLACE\nnew lines to insert\n@@END\n\nD) NEW FILE (empty SEARCH)\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\nfull contents\n@@END\n\nRules: copy anchors verbatim incl. indentation; every SEARCH/AFTER/BEFORE text and the range start must be unique in the file; blocks are self-contained and non-overlapping; every block ends with @@END.\n';
 function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
@@ -137,7 +157,7 @@ function warn(m){var w=$("wn");w.textContent=m;w.hidden=false;clearTimeout(warn.
 function big(len){if(len>MAXF)warn("Large file: "+(len/1048576).toFixed(1)+" MB (over 20 MB). Editing may be slow.")}
 function pushHist(s,c,p,cl){dirty=false;hist.push({s:s,c:c,p:p,cl:cl});if(hist.length>25)hist.shift()}
 
-/* ---------- persistence (localStorage, 24h since last use, 4M char cap) ---------- */
+/* ---------- persistence (localStorage, no expiry, 4M char cap) ---------- */
 function sv(){clearTimeout(svt);svt=setTimeout(saveNow,500)}
 function saveNow(){
   clearTimeout(svt);var tot=0,i;
@@ -153,23 +173,22 @@ function load(){
     var d=JSON.parse(localStorage.getItem(KEY)||"null");
     if(!d||!d.files||!d.files.length)return;
     var age=Date.now()-d.t,any=false;
-    if(age>TTL){localStorage.removeItem(KEY);return}
     d.files.forEach(function(x){var f=mk(String(x.name||"untitled"),String(x.text||""));files.push(f);if(f.text)any=true;
       var m=/^untitled-(\d+)$/.exec(f.name);if(m&&+m[1]>n)n=+m[1]});
     cur=Math.max(0,Math.min(d.cur|0,files.length-1));
-    if(any){var mins=Math.round(age/60000);warn("Restored "+files.length+" tab(s) from "+(mins<60?mins+" min":Math.round(mins/60)+" h")+" ago.")}
+    if(any){var mins=Math.round(age/60000);warn("Restored "+files.length+" tab(s) from "+(mins<60?mins+" min":mins<1440?Math.round(mins/60)+" h":Math.round(mins/1440)+" d")+" ago.")}
   }catch(e){}
 }
 
 /* ---------- parsing ---------- */
 function parse(raw){
-  var L=raw.replace(/\r\n?/g,"\n").split("\n"),out=[],st="I",f=null,mode,a,b,rp,fl,i,l,m;
+  var L=raw.replace(/\r\n?/g,"\n").split("\n"),out=[],st="I",f=null,mode,a,b,rp,fl,s0,i,l,m;
   for(i=0;i<L.length;i++){l=L[i];
     if(st==="I"){m=FILE.exec(l);
       if(m)f=m[1].trim().replace(/^["'`]+|["'`]+$/g,"");
       else if(S.test(l)||R.test(l)||X.test(l)||AF.test(l)||BF.test(l)){
         if(!f)throw"Line "+(i+1)+": block start without a preceding @@FILE.";
-        mode=S.test(l)?"S":R.test(l)?"R":X.test(l)?"X":AF.test(l)?"AF":"BF";a=[];b=[];rp=[];fl="";st="A"}
+        mode=S.test(l)?"S":R.test(l)?"R":X.test(l)?"X":AF.test(l)?"AF":"BF";a=[];b=[];rp=[];fl="";s0=i;st="A"}
     }else if(st==="A"){
       if(mode==="R"&&T_.test(l))st="B";
       else if(mode==="X"&&FL.test(l))fl=FL.exec(l)[1];
@@ -181,7 +200,7 @@ function parse(raw){
     }else{
       if(FILE.test(l)||S.test(l)||R.test(l)||X.test(l)||AF.test(l)||BF.test(l))throw"Line "+(i+1)+": new block began before @@END for "+f+" (missing @@END?).";
       /* @@FILE carries over to following blocks until a new @@FILE (f is not reset here) */
-      if(E.test(l)){out.push({i:out.length+1,file:f,mode:mode,a:a,b:b,rp:rp,fl:fl});st="I"}else rp.push(l);
+      if(E.test(l)){out.push({i:out.length+1,file:f,mode:mode,a:a,b:b,rp:rp,fl:fl,s:s0,e:i});st="I"}else rp.push(l);
     }
   }
   if(st!=="I")throw"Truncated AI output: ended inside a block for "+f+" (missing @@END?).";
@@ -218,6 +237,20 @@ function subHit(c,a){
   if(q.trim().length<12)return null;
   for(i=0;i<c.length;i++){k=-1;while((k=c[i].indexOf(q,k+1))>-1)h.push([i,k])}
   return h.length===1?{i:h[0][0],k:h[0][1],q:q,ld:ld}:null;
+}
+function spanHit(c,a){
+  var w=a.length,i,j,x,ok,h=[];
+  if(w<2)return null;
+  var ld=lead(a[0]),q=trimR(a[0].slice(ld.length)),z=trimR(a[w-1]);
+  if(q.length<12||z.trim().length<12)return null;
+  for(i=0;i<=c.length-w;i++){
+    x=trimR(c[i]);
+    if(x.slice(-q.length)!==q||c[i+w-1].indexOf(z)!==0)continue;
+    ok=true;
+    for(j=1;j<w-1;j++)if(trimR(c[i+j])!==trimR(a[j])){ok=false;break}
+    if(ok)h.push({i:i,k:x.length-q.length,z:z.length,ld:ld});
+  }
+  return h.length===1?h[0]:null;
 }
 function ind(s){var t=s.split("\t").length-1,sp=s.length-t;return (sp?sp+" space"+(sp>1?"s":""):"")+(sp&&t?" + ":"")+(t?t+" tab"+(t>1?"s":""):"")||"no indent"}
 function dkey(ln,lf){
@@ -409,6 +442,14 @@ function doS(fx,p){
   if(s.length>1)return "SEARCH matched "+s.length+" times (lines "+s.map(function(x){return x+1}).join(", ")+"). Add more context lines.";
   if(!s.length){
     var h=$("fix").checked&&subHit(c,p.a);
+    var m=$("fix").checked&&spanHit(c,p.a);
+    if(m){
+      var w=p.a.length,mr=p.rp.slice();
+      if(mr.length&&mr[0].indexOf(m.ld)===0)mr[0]=mr[0].slice(m.ld.length);
+      var ml=(c[m.i].slice(0,m.k)+mr.join("\n")+c[m.i+w-1].slice(m.z)).split("\n");
+      fx.w.push("#"+p.i+": partial first/last line match at line "+(m.i+1)+". Text outside the match was kept.");
+      fx.at.push(m.i+1);setL(fx,c.slice(0,m.i).concat(ml,c.slice(m.i+w)));fx.ad+=ml.length;fx.rm+=w;return;
+    }
     if(!h)return "SEARCH found 0 matches. "+near(c,p.a,0);
     var r=p.rp.slice();if(r.length&&r[0].indexOf(h.ld)===0)r[0]=r[0].slice(h.ld.length);
     r=shiftX(r,lead(c[h.i]),1);
@@ -467,7 +508,7 @@ function doI(fx,p,after){
   setL(fx,c.slice(0,at).concat(rp,c.slice(at)));fx.ad+=rp.length;
 }
 function run(P,dry,raw){
-  var st={},ord=[],errs=[],notes=[],seen={},ren=null;
+  var st={},ord=[],errs=[],bad={},notes=[],seen={},ren=null;
   P.forEach(function(p){
     var r=resolve(p.file),fx,k,e;
     if(r.err){errs.push("#"+p.i+": "+r.err);return}
@@ -491,9 +532,9 @@ function run(P,dry,raw){
       if(T(fx).trim())errs.push("#"+p.i+" "+p.file+": empty SEARCH but the file already has content.");
       else{fx.text=p.rp.join("\n");fx.lines=null;fx.ad+=p.rp.length}return}
     e=p.mode==="S"?doS(fx,p):p.mode==="R"?doR(fx,p):p.mode==="X"?doX(fx,p):doI(fx,p,p.mode==="AF");
-    if(e)errs.push("#"+p.i+" "+p.file+": "+e);
+    if(e){errs.push("#"+p.i+" "+p.file+": "+e);bad[p.i]=L(fx)}
   });
-  if(errs.length)return {errs:errs};
+  if(errs.length)return {errs:errs,bad:bad};
   if(ren&&!dry){ren[0].name=ren[1];notes.push("Renamed tab to '"+ren[1]+"'.")}
   var res=[],ta=0,tr=0,s={},cr=[],fid=null;
   ord.forEach(function(k){var x=st[k];ta+=x.ad;tr+=x.rm;res.push({name:x.nw?x.name:x.f.name,ad:x.ad,rm:x.rm,nw:x.nw,at:x.at});x.w.forEach(function(w){notes.push(w)})});
@@ -516,7 +557,7 @@ function net(a,r){var d=a-r;return "net "+(d>0?"+":d<0?"−":"±")+Math.abs(d)}
 function apply(dry){
   var raw=$("pt").value;if(!raw.trim())return;var r,pid=files[cur].id,sc=tx.scrollTop,sl=tx.scrollLeft;
   try{r=run(parse(raw),dry,raw)}catch(e){log("e","<b>"+esc(e&&e.message||e)+"</b>");return}
-  if(r.errs){log("e","<b>ABORTED: nothing was changed.</b>"+r.errs.map(function(x){return "<small>• "+esc(x)+"</small>"}).join(""));return}
+  if(r.errs){log("e","<b>ABORTED: nothing was changed.</b>"+r.errs.map(function(x){return "<small>• "+esc(x)+"</small>"}).join(""));fixOpen(r,raw,dry);return}
   var h="<b>"+(dry?"Dry run OK":"Applied")+"</b> "+r.n+" block(s), "+r.cnt+" file(s): <span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> lines ("+net(r.ta,r.tr)+")";
   r.res.forEach(function(f){
     var at=f.at.length?" · at line "+f.at.slice(0,8).join(", ")+(f.at.length>8?", …":""):"";
@@ -524,9 +565,69 @@ function apply(dry){
   r.notes.forEach(function(x){h+="<small>"+(x.charAt(0)==="⚠"?"":"ℹ ")+esc(x)+"</small>"});
   if(!dry)h+="<button class='cr' data-f='"+r.fid+"'>Copy result</button>";
   log("k",h);
+  if(!dry)fixClose();
   $("sum").innerHTML=(dry?"Dry run: ":"Last apply: ")+"<span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> ("+net(r.ta,r.tr)+")";
   if(!dry){$("pt").value="";render();if(files[cur].id===pid){tx.scrollTop=sc;tx.scrollLeft=sl}if($("acp").checked)copyText(files[cur].text)}
 }
+/* ---------- fix failed blocks one at a time ---------- */
+var fst=null;
+function fixClose(){fst=null;$("fbox").hidden=true}
+function blockText(raw,p){return raw.split("\n").slice(p.s,p.e+1).join("\n")}
+function fixOpen(r,raw,dry,keep){
+  var B=parse(raw),items=[],k=0;
+  r.errs.forEach(function(e){var m=/^#(\d+)/.exec(e);if(m){if(+m[1]===keep)k=items.length;items.push({p:B[m[1]-1],err:e,lines:r.bad[m[1]]})}});
+  if(!items.length){fixClose();return}
+  fst={raw:raw,items:items,sel:0,dry:dry};
+  $("fbox").hidden=false;fixShow(k);
+}
+function fixShow(k){
+  var it=fst.items[k];fst.sel=k;
+  $("ftabs").innerHTML=fst.items.map(function(x,i){return "<button data-k='"+i+"'"+(i===k?" class='on'":"")+">#"+x.p.i+"</button>"}).join("");
+  $("ferr").textContent=it.err;
+  $("fold").textContent=blockText(fst.raw,it.p);
+  $("fnew").value="";
+}
+function fixGo(){
+  if(!fst)return;
+  var txt=$("fnew").value.replace(/\r\n?/g,"\n"),old=fst.items[fst.sel].p,nb,blk,out;
+  if(!txt.trim())return;
+  if($("pt").value!==fst.raw){$("ferr").textContent="The patch box changed since this error. Press Apply again first.";return}
+  if(!txt.split("\n").some(function(l){return FILE.test(l)}))txt="@@FILE "+old.file+"\n"+txt;
+  try{nb=parse(txt)}catch(e){$("ferr").textContent=String(e&&e.message||e);return}
+  if(nb.length!==1){$("ferr").textContent="Paste exactly one block (found "+nb.length+").";return}
+  blk=blockText(txt,nb[0]).split("\n");
+  if(nb[0].file!==old.file)blk=["@@FILE "+nb[0].file].concat(blk,"@@FILE "+old.file);
+  out=fst.raw.split("\n");
+  $("pt").value=out.slice(0,old.s).concat(blk,out.slice(old.e+1)).join("\n");
+  log("k","<b>Replaced block #"+old.i+"</b> in the patch.");
+  fixCheck(fst.dry,old.i);
+}
+function fixCheck(dry,keep){
+  var raw=$("pt").value,r;
+  try{r=run(parse(raw),true,raw)}catch(e){log("e","<b>"+esc(e&&e.message||e)+"</b>");return}
+  if(r.errs){log("e",r.errs.length+" block(s) still failing.");fixOpen(r,raw,dry,keep);return}
+  fixClose();
+  if($("auto").checked&&!dry)apply(false);else log("k","<b>All blocks match.</b> Press Apply.");
+}
+function fixCopy(){
+  if(!fst)return;
+  var it=fst.items[fst.sel],c=it.lines,ctx="",m,q,at=-1,a,b;
+  if(c){
+    m=/at line (\d+)/.exec(it.err)||/(?:\(lines|after line) (\d+)/.exec(it.err);
+    q=(it.p.a[0]||"").trim();
+    if(m)at=+m[1]-1;else if(q)at=c.findIndex(function(l){return l.indexOf(q)>-1});
+    if(at>-1){
+      a=Math.max(0,at-10);b=Math.min(c.length,at+it.p.a.length+it.p.b.length+15);
+      ctx="\n\nREAL FILE LINES "+(a+1)+"-"+b+":\n"+c.slice(a,b).join("\n");
+    }
+  }
+  copyText("This SRXPatch block failed. Reply with exactly ONE corrected block in a code block, starting with its @@FILE line. Copy SEARCH/anchor text verbatim from the real file lines below.\n\nERROR: "+it.err+"\n\nFAILED BLOCK (file "+it.p.file+"):\n"+blockText(fst.raw,it.p)+ctx);
+  flash($("fcopy"),"Copied ✓");
+}
+$("ftabs").onclick=function(e){var k=e.target.getAttribute("data-k");if(k!==null&&fst)fixShow(+k)};
+$("fgo").onclick=fixGo;$("fcopy").onclick=fixCopy;$("fclose").onclick=fixClose;
+$("fnew").addEventListener("paste",function(){if($("auto").checked)setTimeout(fixGo,30)});
+$("fnew").addEventListener("keydown",function(e){if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();fixGo()}});
 function undo(){
   var h=hist.pop(),id,f,back=false;dirty=false;if(!h){log("e","Nothing to undo.");return}
   h.c.forEach(function(i){var x=byId(i);if(x)files.splice(files.indexOf(x),1)});
@@ -566,7 +667,21 @@ function render(){
   show();
 }
 /* show() only touches the textarea when the text really differs, so rename/close-other keep scroll and caret */
-function show(){fsel=null;var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv();if(!$("sb").hidden)splitCalc()}
+function show(){fsel=null;var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv();pvCheck();if(!$("sb").hidden)splitCalc()}
+var pvT=0;
+function pvOk(f){
+  if(/\.(?!html?$)[a-z0-9]+$/i.test(f.name)&&!/^untitled/.test(f.name))return false;
+  if(!/^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype html|<html)/i.test(f.text)||/xmlns:b=/.test(f.text))return false;
+  var t=f.text.replace(/<!--[\s\S]*?-->/g,"").replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi,"$1</script>");
+  var local=/\s(?:src|href)\s*=\s*["'](?!https?:|\/\/|data:|blob:|#)[^"']/i;
+  return !(t.match(/<(?:script|img|iframe|source|video|audio)\b[^>]*>|<link\b[^>]*stylesheet[^>]*>/gi)||[]).some(function(x){return local.test(x)});
+}
+function pvCheck(){
+  var ok=pvOk(files[cur]);$("pvb").hidden=!ok;
+  if(!ok&&!$("pv").hidden)pvToggle();else pvShow();
+}
+function pvShow(){var p=$("pv");if(!p.hidden&&p.srcdoc!==files[cur].text)p.srcdoc=files[cur].text}
+function pvToggle(){var p=$("pv");p.hidden=!p.hidden;tx.hidden=!p.hidden;$("pvb").classList.toggle("on",!p.hidden);if(p.hidden)p.removeAttribute("srcdoc");else pvShow()}
 /* tab switch toggles classes in place; the tab strip is not rebuilt, so a double-click still lands on the same node */
 function pick(i){
   if(cur===i)return;cur=i;
@@ -587,7 +702,7 @@ function stats(){
     $("sp").textContent="Line: "+lineAt(t,p).toLocaleString()+"  Col: "+(p-ls+1);
   });
 }
-function sync(v){fsel=null;dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};stats();dfc();sv()}
+function sync(v){fsel=null;dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};stats();dfc();sv();clearTimeout(pvT);pvT=setTimeout(pvCheck,300)}
 function copyText(s){
   return (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(s):Promise.reject()).catch(function(){
     var t=document.createElement("textarea");t.value=s;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(e){}t.remove()});
@@ -671,6 +786,7 @@ function splitMake(){
   pushHist({},cr,null);cur=first;render();
   log("k","<b>Split</b> "+esc(f.name)+" into "+k+" tabs.");
 }
+$("pvb").onclick=pvToggle;
 $("spb").onclick=function(){var b=$("sb");b.hidden=!b.hidden;if(!b.hidden){splitCalc();$("sn").focus()}};
 $("sz").onclick=function(){$("sb").hidden=true};
 $("sn").addEventListener("input",splitCalc);
@@ -745,6 +861,7 @@ function fall(){
   log("k","<b>Replace All</b> in "+esc(f.name)+": "+c+" replacement(s), <span class='ad'>+"+ad+"</span> <span class='rm'>−"+rm+"</span> lines ("+net(ad,rm)+")<button class='cr' data-f='"+f.id+"'>Copy result</button>");
 }
 function openFind(){
+  if(!$("pv").hidden)pvToggle();
   var b=$("fb"),fi=$("fi");b.hidden=false;
   if(document.activeElement===tx&&!(fsel&&tx.selectionStart===fsel.s&&tx.selectionEnd===fsel.e)){var s=files[cur].text.slice(tx.selectionStart,tx.selectionEnd);if(s&&s.length<1000)fi.value=s}
   grow(fi);grow($("ri"));fi.focus();fi.select();fcount();

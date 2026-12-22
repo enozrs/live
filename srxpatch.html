@@ -86,6 +86,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
 #fbox{flex:0 1 auto;min-height:0;max-height:60%;overflow:auto;padding:8px 12px;border-bottom:1px solid var(--bd)}
 #fbox[hidden]{display:none}
 #pv{flex:1;min-height:0;width:100%;border:0;background:#fff}
+#pvb.off{opacity:.45;cursor:not-allowed}
 #ftabs{display:flex;gap:5px;flex-wrap:wrap}
 #ferr{color:var(--er);font-size:12px;margin:6px 0;word-break:break-word}
 #fold{max-height:110px;overflow:auto;margin:0 0 6px;padding:6px 8px;background:var(--bg);border-radius:6px;font-size:12px}
@@ -99,7 +100,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
   <label><input type="checkbox" id="acp"> Auto-copy result</label>
   <label title="If a SEARCH does not match, retry with a uniform indentation shift and blank-line tolerance. Uses are logged."><input type="checkbox" id="fix" checked> Indent fix</label>
   <button id="spb" title="Split the current tab into chunks of N lines">Split file</button>
-  <button id="pvb" title="Render the current tab as an HTML page" hidden>Preview</button>
+  <button id="pvb">Preview</button>
 </header>
 <div id="wn" hidden></div>
 <main>
@@ -669,16 +670,20 @@ function render(){
 /* show() only touches the textarea when the text really differs, so rename/close-other keep scroll and caret */
 function show(){fsel=null;var f=files[cur];if(tx.value!==f.text)tx.value=f.text;lc={t:null};stats();dfc();sv();pvCheck();if(!$("sb").hidden)splitCalc()}
 var pvT=0;
-function pvOk(f){
-  if(/\.(?!html?$)[a-z0-9]+$/i.test(f.name)&&!/^untitled/.test(f.name))return false;
-  if(!/^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype html|<html)/i.test(f.text)||/xmlns:b=/.test(f.text))return false;
+function pvWhy(f){
+  if(!f.text.trim())return "this tab is empty.";
+  if(/\.(?!html?$)[a-z0-9]+$/i.test(f.name)&&!/^untitled/.test(f.name))return "only .html files are supported.";
+  if(/<html\b[^>]*xmlns:b=/i.test(f.text))return "Blogger themes can't be rendered here.";
+  if(!/^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype html|<html)/i.test(f.text))return "this isn't a full HTML page.";
   var t=f.text.replace(/<!--[\s\S]*?-->/g,"").replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi,"$1<\/script>");
   var local=/\s(?:src|href)\s*=\s*["'](?!https?:|\/\/|data:|blob:|#)[^"']/i;
-  return !(t.match(/<(?:script|img|iframe|source|video|audio)\b[^>]*>|<link\b[^>]*stylesheet[^>]*>/gi)||[]).some(function(x){return local.test(x)});
+  var bad=(t.match(/<(?:script|img|iframe|source|video|audio)\b[^>]*>|<link\b[^>]*stylesheet[^>]*>/gi)||[]).some(function(x){return local.test(x)});
+  return bad?"this page loads local files, which the preview can't reach.":"";
 }
 function pvCheck(){
-  var ok=pvOk(files[cur]);$("pvb").hidden=!ok;
-  if(!ok&&!$("pv").hidden)pvToggle();else pvShow();
+  var why=pvWhy(files[cur]),b=$("pvb");
+  b.classList.toggle("off",!!why);b.title=why?"Preview not available: "+why:"Render the current tab as an HTML page";
+  if(why&&!$("pv").hidden)pvToggle();else pvShow();
 }
 function pvShow(){var p=$("pv");if(!p.hidden&&p.srcdoc!==files[cur].text)p.srcdoc=files[cur].text}
 function pvToggle(){var p=$("pv");p.hidden=!p.hidden;tx.hidden=!p.hidden;$("pvb").classList.toggle("on",!p.hidden);if(p.hidden)p.removeAttribute("srcdoc");else pvShow()}
@@ -786,7 +791,7 @@ function splitMake(){
   pushHist({},cr,null);cur=first;render();
   log("k","<b>Split</b> "+esc(f.name)+" into "+k+" tabs.");
 }
-$("pvb").onclick=pvToggle;
+$("pvb").onclick=function(){var why=pvWhy(files[cur]);if(why)warn("Preview not available: "+why);else pvToggle()};
 $("spb").onclick=function(){var b=$("sb");b.hidden=!b.hidden;if(!b.hidden){splitCalc();$("sn").focus()}};
 $("sz").onclick=function(){$("sb").hidden=true};
 $("sn").addEventListener("input",splitCalc);
@@ -889,5 +894,6 @@ document.addEventListener("visibilitychange",function(){if(document.visibilitySt
 load();render();
 })();
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"f9ce74e751c741188510d9c6f0170667","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

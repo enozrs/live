@@ -672,7 +672,7 @@ var pvT=0;
 function pvOk(f){
   if(/\.(?!html?$)[a-z0-9]+$/i.test(f.name)&&!/^untitled/.test(f.name))return false;
   if(!/^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype html|<html)/i.test(f.text)||/xmlns:b=/.test(f.text))return false;
-  var t=f.text.replace(/<!--[\s\S]*?-->/g,"").replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi,"$1</script>");
+  var t=f.text.replace(/<!--[\s\S]*?-->/g,"").replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi,"$1<\/script>");
   var local=/\s(?:src|href)\s*=\s*["'](?!https?:|\/\/|data:|blob:|#)[^"']/i;
   return !(t.match(/<(?:script|img|iframe|source|video|audio)\b[^>]*>|<link\b[^>]*stylesheet[^>]*>/gi)||[]).some(function(x){return local.test(x)});
 }

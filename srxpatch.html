@@ -35,8 +35,8 @@ SRXPatch design notes (read before changing the patch format):
 - Fix panel: after an abort, one failed block at a time is swapped inside the patch box, then everything is
   dry-run again. Nothing is applied until every block matches.
 - Multi-file queue: when a multi-file patch has missing tabs, it splits internally by @@FILE into a queue while
-  keeping the full patch in the box. Missing files can be pasted one by one, picked via Open files / Open folder,
-  or dropped (files or a whole folder). Fixes on a queued file edit only that file's slice in memory.
+  keeping the full patch in the box. Missing files can be pasted one by one, picked via Open files, or dropped.
+  Fixes on a queued file edit only that file's slice in memory.
 -->
 <html lang="en">
 <head>
@@ -60,6 +60,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr minmax(300px,38%
 #tabs{display:flex;gap:2px;padding:6px 6px 0;overflow-x:auto;border-bottom:1px solid var(--bd)}
 .tab{padding:5px 10px;border-radius:7px 7px 0 0;color:var(--mu);white-space:nowrap;cursor:pointer;border:1px solid transparent;border-bottom:0}
 .tab.on{color:var(--tx);background:var(--bg);border-color:var(--bd)}.tab b{margin-left:7px;color:var(--mu);font-weight:400}.tab b:hover{color:var(--er)}
+.tab.sv{color:var(--ok);border-color:rgba(76,197,138,.45);background:#15251d}.tab.sv.on{background:var(--ad);border-color:var(--ok);color:var(--ok)}
+.tab.ch{color:#ffd666;border-color:rgba(255,214,102,.4);background:#262010}.tab.ch.on{background:#332b12;border-color:#ffd666;color:#ffd666}
 .tab.plus{position:sticky;right:0;background:var(--pn);font-size:16px;line-height:1.2;padding:3px 10px}.tab.plus:hover{color:var(--ac)}
 .tab input{font:inherit;width:150px;background:var(--bg);color:var(--tx);border:1px solid var(--ac);border-radius:4px;padding:0 4px;outline:0}
 #fb{display:flex;gap:5px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid var(--bd);flex-wrap:wrap}
@@ -113,11 +115,9 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
   <label title="If a SEARCH does not match, retry with a uniform indentation shift and blank-line tolerance. Uses are logged."><input type="checkbox" id="fix" checked> Indent fix</label>
   <button id="spb" title="Split the current tab into chunks of N lines">Split file</button>
   <button id="ofb" title="Open one or more files into tabs (updates matching open tabs)">Open files</button>
-  <button id="odb" title="Load missing queued files from a folder">Open folder</button>
-  <button id="svb" title="Download the current tab as a file">Save file</button>
+  <button id="svb" title="Download the current tab as a file (⌘/Ctrl+S)">Save file</button>
   <button id="pvb" title="Render the current tab as an HTML page" hidden>Preview</button>
   <input type="file" id="qfile" multiple hidden>
-  <input type="file" id="qdir" webkitdirectory multiple hidden>
 </header>
 <div id="wn" hidden></div>
 <main>
@@ -130,7 +130,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
       <span id="fn"></span>
       <button id="fp">◀</button><button id="fx">▶</button><button id="fa">Replace All</button><button id="fz">✕</button>
     </div>
-    <textarea id="tx" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste your code here, or drop files/folder onto this panel. Cmd/Ctrl+F opens Find &amp; Replace. Double-click a tab to rename it."></textarea>
+    <textarea id="tx" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste your code here, or drop files onto this panel. Cmd/Ctrl+F opens Find &amp; Replace. Double-click a tab to rename it."></textarea>
     <iframe id="pv" title="Preview" sandbox="allow-scripts allow-forms allow-modals" hidden></iframe>
     <div id="sb" hidden>
       <div class="sbr">
@@ -607,7 +607,7 @@ function apply(dry){
   });
   if(nnc>1&&miss>0){
     qOpen(raw,gs);
-    log("k","<b>Multi-file patch queued:</b> "+gs.length+" file(s) ("+miss+" missing). Drop files/folder, click <b>Open files</b> / <b>Open folder</b>, or use <b>Paste</b> on each row.");
+    log("k","<b>Multi-file patch queued:</b> "+gs.length+" file(s) ("+miss+" missing). Drop files, click <b>Open files</b>, or use <b>Paste</b> on each row.");
     return;
   }
   r=run(P,dry,raw);
@@ -740,11 +740,12 @@ $("fnew").addEventListener("paste",function(){if($("auto").checked)setTimeout(fi
 $("fnew").addEventListener("keydown",function(e){if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();fixGo()}});
 
 /* ---------- multi-file patch queue ---------- */
-var qst=null,SKIP_DIR=/^(?:\.git|node_modules|__pycache__|\.venv|venv|dist|build|\.next|target)$/;
+var qst=null;
 function downloadFile(f){
   var b=new Blob([f.text],{type:"text/plain;charset=utf-8"}),u=URL.createObjectURL(b),a=document.createElement("a");
   a.href=u;a.download=f.name.split("/").pop()||"untitled.txt";document.body.appendChild(a);a.click();a.remove();
   setTimeout(function(){URL.revokeObjectURL(u)},1000);
+  f.savedText=f.text;markTabs();
 }
 function qGroup(raw,P){
   var ls=raw.replace(/\r\n?/g,"\n").split("\n"),map={},out=[];
@@ -845,7 +846,7 @@ function qApplyItem(g){
   if(g.lastFid)msg+="<button class='cr' data-f='"+g.lastFid+"'>Copy result</button>";
   log("k",msg);
   $("sum").innerHTML="Last apply: <span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> ("+net(r.ta,r.tr)+")";
-  if(left===0){trunc=null;$("pt").value="";log("k","<b>Queue complete!</b> All "+qst.items.length+" file(s) applied.")}
+  if(left===0){if(trunc&&trunc.fixing){trunc.fixing=0;trunc.ok=""}else trunc=null;$("pt").value="";log("k","<b>Queue complete!</b> All "+qst.items.length+" file(s) applied."+(trunc?" <button class='tc'>Copy continue prompt</button>":""))}
   render();
   if(files[cur].id===pid){tx.scrollTop=sc;tx.scrollLeft=sl}
   if($("acp").checked&&g.lastFid){var tf=byId(g.lastFid);if(tf)copyText(tf.text)}
@@ -871,7 +872,7 @@ function qApplyAll(){
   r.notes.forEach(function(x){h+="<small>"+(x.charAt(0)==="⚠"?"":"ℹ ")+esc(x)+"</small>"});
   log("k",h);
   $("sum").innerHTML="Last apply: <span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> ("+net(r.ta,r.tr)+")";
-  if(left===0){trunc=null;$("pt").value="";log("k","<b>Queue complete!</b> All "+qst.items.length+" file(s) applied.")}
+  if(left===0){if(trunc&&trunc.fixing){trunc.fixing=0;trunc.ok=""}else trunc=null;$("pt").value="";log("k","<b>Queue complete!</b> All "+qst.items.length+" file(s) applied."+(trunc?" <button class='tc'>Copy continue prompt</button>":""))}
   render();
   if(files[cur].id===pid){tx.scrollTop=sc;tx.scrollLeft=sl}
   if($("acp").checked&&ready.length===1&&ready[0].lastFid){var tf=byId(ready[0].lastFid);if(tf)copyText(tf.text)}
@@ -911,48 +912,6 @@ function qPasteFile(g){
     }).catch(function(){put(null)});
   }else put(null);
 }
-function readEntryFiles(entry,rel,out,done,cap){
-  if(cap.n<=0){done();return}
-  if(entry.isFile){
-    cap.n--;
-    entry.file(function(f){out.push({file:f,path:rel});done()},done);
-  }else if(entry.isDirectory){
-    if(rel&&SKIP_DIR.test(entry.name)){done();return}
-    var rd=entry.createReader(),all=[];
-    function batch(){
-      rd.readEntries(function(es){
-        if(!es.length){
-          var i=0;
-          (function next(){
-            if(i>=all.length||cap.n<=0){done();return}
-            var ch=all[i++],p=rel?rel+"/"+ch.name:ch.name;
-            readEntryFiles(ch,p,out,next,cap);
-          })();
-          return;
-        }
-        all=all.concat(Array.prototype.slice.call(es));
-        batch();
-      },done);
-    }
-    batch();
-  }else done();
-}
-function matchFolderFiles(found){
-  var out=[],used={},ambig=0;
-  if(!qst)return {items:out,ambig:0};
-  qst.items.forEach(function(g){
-    if(g.done||g.isNew)return;
-    var rv=resolve(g.file);if(rv.f||rv.err)return;
-    var exact=found.filter(function(e){return e.path===g.file});
-    var hit=exact.length?exact:found.filter(function(e){return e.path.slice(-(g.file.length+1))==="/"+g.file});
-    if(hit.length===1){
-      if(!used[hit[0].path]){used[hit[0].path]=1;out.push({file:hit[0].file,name:hit[0].path})}
-    }else if(hit.length>1){
-      ambig++;warn("Folder has "+hit.length+" matches for '"+g.file+"'; drop the specific file.");
-    }
-  });
-  return {items:out,ambig:ambig};
-}
 function loadFileEntries(list){
   if(!list.length)return;
   var seen={},uniq=[];
@@ -990,53 +949,14 @@ function loadFileEntries(list){
 }
 function handleDrop(e){
   e.preventDefault();ed.classList.remove("drop");$("qbox").classList.remove("drop");
-  var dt=e.dataTransfer,items=dt.items?Array.prototype.slice.call(dt.items):[],entries=[],plain=[];
-  if(items.length&&typeof items[0].webkitGetAsEntry==="function"){
-    items.forEach(function(it){var en=it.kind==="file"&&it.webkitGetAsEntry();if(en)entries.push(en)});
-  }else if(dt.files)plain=Array.prototype.slice.call(dt.files);
-  if(entries.length){
-    var dirs=entries.filter(function(x){return x.isDirectory}),fs=entries.filter(function(x){return x.isFile});
-    if(dirs.length&&!qst)warn("Paste a multi-file patch first to auto-load matching files from a folder (or drop individual files).");
-    var out=[],rem=fs.length+(qst?dirs.length:0),cap={n:20000};
-    if(!rem)return;
-    function doneOne(){if(--rem>0)return;if(cap.n<=0)warn("Folder scan hit the 20,000-entry limit; some files may not have been checked.");loadFileEntries(out)}
-    fs.forEach(function(en){en.file(function(f){out.push({file:f,name:f.name});doneOne()},doneOne)});
-    if(qst)dirs.forEach(function(en){
-      var found=[];
-      readEntryFiles(en,"",found,function(){
-        var m=matchFolderFiles(found);
-        if(!m.items.length&&!m.ambig)warn("No missing patch files found in folder '"+en.name+"'.");
-        m.items.forEach(function(x){out.push(x)});
-        doneOne();
-      },cap);
-    });
-    return;
-  }
-  if(plain.length)loadFileEntries(plain.map(function(f){return {file:f,name:f.name}}));
+  var fs=e.dataTransfer&&e.dataTransfer.files;
+  if(fs&&fs.length)loadFileEntries(Array.prototype.slice.call(fs).map(function(f){return {file:f,name:f.name}}));
 }
 $("qapply").onclick=qApplyAll;
 $("qclose").onclick=qClose;
 $("qload").onclick=function(){$("qfile").click()};
 $("ofb").onclick=function(){$("qfile").click()};
 $("svb").onclick=function(){downloadFile(files[cur])};
-$("odb").onclick=function(){
-  if(!qst){warn("Paste a multi-file patch first so Open folder knows which files to load (or click Open files).");return}
-  $("qdir").click();
-};
-$("qdir").onchange=function(){
-  if(this.files&&this.files.length&&qst){
-    var found=[];
-    Array.prototype.forEach.call(this.files,function(f){
-      var rel=f.webkitRelativePath||f.name,sl=rel.indexOf("/"),p=sl>-1?rel.slice(sl+1):rel;
-      if(p.split("/").slice(0,-1).some(function(d){return SKIP_DIR.test(d)}))return;
-      found.push({file:f,path:p});
-    });
-    var m=matchFolderFiles(found);
-    if(m.items.length)loadFileEntries(m.items);
-    else if(!m.ambig)warn("No missing patch files found in that folder.");
-  }
-  this.value="";
-};
 $("qfile").onchange=function(){
   if(this.files&&this.files.length)loadFileEntries(Array.prototype.slice.call(this.files).map(function(f){return {file:f,name:f.name}}));
   this.value="";
@@ -1079,6 +999,21 @@ function undo(){
   cur=Math.max(0,Math.min(cur,files.length-1));render();
   log("k","<b>Undid last change.</b>"+(h.cl?"<small>Reopened tab '"+esc(h.cl.f.name)+"'.</small>":"")+(back?"<small>The patch text is back in the patch box.</small>":""));$("sum").textContent="Undone";
 }
+function closeTab(i){
+  var f=files[i];if(!f)return;
+  if(files.length>1){if(f.text)pushHist({},[],null,{f:f,i:i});files.splice(i,1);if(i<cur)cur--;cur=Math.max(0,Math.min(cur,files.length-1))}
+  else{if(f.text){var sv0={};sv0[f.id]=f.text;pushHist(sv0,[])}f.text="";f.n=1;f.savedText=undefined}
+  render();
+}
+function markTabs(){
+  var ch=$("tabs").children;
+  files.forEach(function(f,i){
+    var d=ch[i];if(!d)return;
+    var svd=f.savedText!==undefined&&f.text===f.savedText;
+    d.classList.toggle("sv",svd);
+    d.classList.toggle("ch",f.savedText!==undefined&&!svd);
+  });
+}
 function rename(i,d){
   var f=files[i],inp=document.createElement("input"),done=false;
   inp.type="text";inp.value=f.name;inp.spellcheck=false;
@@ -1097,15 +1032,13 @@ function render(){
     var d=document.createElement("div"),x=document.createElement("b");
     d.className="tab"+(i===cur?" on":"");d.title=f.name+" (double-click to rename)";
     d.appendChild(document.createTextNode(f.name.split("/").pop()||"untitled"));
-    x.textContent="×";x.onclick=function(e){e.stopPropagation();
-      if(files.length>1){if(f.text)pushHist({},[],null,{f:f,i:i});files.splice(i,1);if(i<cur)cur--;cur=Math.max(0,Math.min(cur,files.length-1))}
-      else{if(f.text){var sv0={};sv0[f.id]=f.text;pushHist(sv0,[])}f.text="";f.n=1}
-      render()};
+    x.textContent="×";x.onclick=function(e){e.stopPropagation();closeTab(i)};
     d.appendChild(x);
     d.onclick=function(){pick(i)};
     d.ondblclick=function(){rename(i,d)};
     t.appendChild(d)});
   var pl=document.createElement("div");pl.className="tab plus";pl.title="New file";pl.textContent="+";pl.onclick=addFile;t.appendChild(pl);
+  markTabs();
   show();
   if(qst)qRefresh();
 }
@@ -1152,7 +1085,7 @@ function stats(){
     $("sp").textContent="Line: "+lineAt(t,p).toLocaleString()+"  Col: "+(p-ls+1);
   });
 }
-function sync(v){fsel=null;dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};stats();dfc();sv();clearTimeout(pvT);pvT=setTimeout(pvCheck,300)}
+function sync(v){fsel=null;dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};markTabs();stats();dfc();sv();clearTimeout(pvT);pvT=setTimeout(pvCheck,300)}
 function copyText(s){
   return (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(s):Promise.reject()).catch(function(){
     var t=document.createElement("textarea");t.value=s;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(e){}t.remove()});
@@ -1182,6 +1115,12 @@ document.addEventListener("keydown",function(e){
     e.preventDefault();
     if($("fb").hidden)openFind();else fstep(e.shiftKey?-1:1);
   }
+});
+document.addEventListener("keydown",function(e){
+  if(!(e.metaKey||e.ctrlKey)||e.shiftKey||e.altKey)return;
+  var k=e.key.toLowerCase();
+  if(k==="s"){e.preventDefault();downloadFile(files[cur])}
+  else if(k==="w"){e.preventDefault();closeTab(cur)}
 });
 tx.addEventListener("keydown",function(e){
   if(e.key!=="Tab"||e.ctrlKey||e.metaKey||e.altKey)return;

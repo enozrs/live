@@ -99,6 +99,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
   <label><input type="checkbox" id="acp"> Auto-copy result</label>
   <label title="If a SEARCH does not match, retry with a uniform indentation shift and blank-line tolerance. Uses are logged."><input type="checkbox" id="fix" checked> Indent fix</label>
   <button id="spb" title="Split the current tab into chunks of N lines">Split file</button>
+  <button id="cpb" title="Copy the current tab's code to clipboard">Copy code</button>
   <button id="pvb" title="Render the current tab as an HTML page" hidden>Preview</button>
 </header>
 <div id="wn" hidden></div>
@@ -134,7 +135,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
       <div id="ferr"></div>
       <pre id="fold"></pre>
       <textarea id="fnew" wrap="off" spellcheck="false" placeholder="Paste the corrected block for the selected number"></textarea>
-      <button class="p" id="fgo">Replace block</button> <button id="fcopy">Copy fix request</button> <button id="fclose">✕</button>
+      <button class="p" id="fgo">Replace block</button> <button id="fcopy">Copy fix request</button> <button id="fcopyall" hidden>Copy all</button> <button id="fclose">✕</button>
     </div>
     <div id="log"></div>
   </section>
@@ -144,11 +145,9 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
 var $=function(i){return document.getElementById(i)},files=[],cur=0,hist=[],uid=0,n=1,raf=0,ft=0,dirty=false,MAXF=20*1048576,lc={t:null};
 var KEY="srxpatch.v1",CAP=4e6,svt=0,svw=false;
 var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@SEARCH\s*$/,R=/^ {0,3}@@SEARCH_RANGE\s*$/,T_=/^ {0,3}@@TO\s*$/,X=/^ {0,3}@@REGEX\s*$/,AF=/^ {0,3}@@AFTER\s*$/,BF=/^ {0,3}@@BEFORE\s*$/,FL=/^ {0,3}@@FLAGS[:\s]*([a-z]*)\s*$/,D=/^ {0,3}@@REPLACE\s*$/,E=/^ {0,3}@@END\s*$/;
-var PROMPT='# SRXPatch FORMAT: STRICT CODE-EDITING RULES\n\nWhen I say "SRXPatch", output ALL code changes ONLY as SRXPatch blocks (formats below). No full existing files, no line numbers, no "// ... rest of code", no explanation or text outside the code block. Put big new features in NEW files; patch only the minimal wiring into existing files.\n\nWrap all blocks in ONE fenced code block (four backticks if the code contains triple backticks). Every marker must start its own line. @@FILE stays in effect for the following blocks until a new @@FILE.\n\nPICK THE CHEAPEST SAFE BLOCK:\n- Pure addition (new function, CSS rule, import): AFTER or BEFORE with a unique anchor. The anchor is not repeated in REPLACE.\n- Changing or deleting up to 5 lines: SEARCH containing only the lines that change (empty REPLACE deletes). Add 1 context line only if a changed line is generic (e.g. "}", "return;", common CSS) and may appear more than once. Any context lines in SEARCH MUST be re-emitted in REPLACE.\n- Rewriting 6+ lines, or deleting 5+ lines: SEARCH_RANGE. Anchors: 1 distinctive line each (function signature, unique statement); use 2-3 lines when the line is generic. The end anchor must be unique anywhere after the start anchor.\n- Never rewrite a whole function or block to change a few lines inside it: use several small SEARCH blocks.\n- Never start or end an anchor or SEARCH with blank lines; in REPLACE keep blank lines only when they are part of the change.\n\nA) SEARCH\n@@FILE path/file.ext\n@@SEARCH\nexact existing lines\n@@REPLACE\nreplacement lines\n@@END\n\nB) SEARCH_RANGE (REPLACE replaces the WHOLE region including the anchors, so re-emit any anchor lines you keep; empty REPLACE deletes the region)\n@@FILE path/file.ext\n@@SEARCH_RANGE\nstart anchor line(s)\n@@TO\nend anchor line(s)\n@@REPLACE\nreplacement\n@@END\n\nC) INSERT (@@AFTER or @@BEFORE; the anchor stays untouched)\n@@FILE path/file.ext\n@@AFTER\nunique anchor line(s)\n@@REPLACE\nnew lines to insert\n@@END\n\nD) NEW FILE (empty SEARCH)\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\nfull contents\n@@END\n\nRules: copy anchors verbatim incl. indentation; every SEARCH/AFTER/BEFORE text and the range start must be unique in the file; blocks are self-contained and non-overlapping; every block ends with @@END.\n';
+var PROMPT='When I say "SRXPatch", output ALL edits as SRXPatch blocks inside ONE fenced code block (4 backticks if code contains triple backticks). No full files, no line numbers, no "// ...". Put big new features in new files. Outside the code block (after it): at most 1-2 brief lines ONLY for caveats, manual steps, or answering a question—no intro or recap.\n\n@@FILE path/file.ext   (stays active until next @@FILE)\n\n1) INSERT (addition; anchor is NOT repeated in @@REPLACE):\n@@AFTER   (or @@BEFORE)\nunique anchor line(s)\n@@REPLACE\nnew lines\n@@END\n\n2) SEARCH (edit/delete <=10 lines; empty @@REPLACE deletes):\n@@SEARCH\nchanged lines (+1 context line ONLY if generic)\n@@REPLACE\nreplacement (re-emit any context lines)\n@@END\n\n3) SEARCH_RANGE (contiguous rewrite >10 lines or delete >5 lines; @@REPLACE replaces anchors too—re-emit kept anchors):\n@@SEARCH_RANGE\n1 unique start line (2 max if generic)\n@@TO\n1 unique end line after start (2 max if generic)\n@@REPLACE\nreplacement\n@@END\n\n4) NEW FILE:\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\ncontents\n@@END\n\nRULES:\n- NEVER output unchanged lines inside @@SEARCH or @@REPLACE (except 1 needed context line or kept range anchors). Prefer multiple tiny @@SEARCH/@@AFTER blocks over one large @@SEARCH_RANGE.\n- Every @@SEARCH/anchor/range-start must match once; range-end must match once after start. No leading/trailing blank lines in anchors.\n- For long lines, @@SEARCH/anchor may be a unique >=12-char fragment—only that fragment is replaced.\n- Copy lines verbatim (incl. indentation); match surrounding indentation in @@REPLACE.\n';
 function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
 function lineSpan(x){return cnt(x)}
-PROMPT+='A SEARCH/anchor may be a unique fragment of a long line; only that fragment is replaced. Never repeat unchanged parts of long lines.\n';
-PROMPT+='Indentation is significant: copy every anchor and SEARCH line character-for-character from the code I gave you, including the leading spaces of the FIRST line. Never retype from memory, never trim or re-indent. Keep REPLACE lines at the same indentation level as the code they replace. Prefer short anchors (AFTER/BEFORE, or SEARCH_RANGE with 1-line anchors) over long multi-line SEARCH blocks.\n';
 function mk(name,text){return {id:++uid,name:name,text:text,n:cnt(text)}}
 function byId(id){for(var i=0;i<files.length;i++)if(files[i].id===id)return files[i]}
 function reEsc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
@@ -187,7 +186,7 @@ function parse(raw){
     if(st==="I"){m=FILE.exec(l);
       if(m)f=m[1].trim().replace(/^["'`]+|["'`]+$/g,"");
       else if(S.test(l)||R.test(l)||X.test(l)||AF.test(l)||BF.test(l)){
-        if(!f)throw"Line "+(i+1)+": block start without a preceding @@FILE.";
+        if(!f){if(files.length===1)f=files[0].name;else throw"Line "+(i+1)+": block start without a preceding @@FILE."}
         mode=S.test(l)?"S":R.test(l)?"R":X.test(l)?"X":AF.test(l)?"AF":"BF";a=[];b=[];rp=[];fl="";s0=i;st="A"}
     }else if(st==="A"){
       if(mode==="R"&&T_.test(l))st="B";
@@ -203,7 +202,7 @@ function parse(raw){
       if(E.test(l)){out.push({i:out.length+1,file:f,mode:mode,a:a,b:b,rp:rp,fl:fl,s:s0,e:i});st="I"}else rp.push(l);
     }
   }
-  if(st!=="I")throw"Truncated AI output: ended inside a block for "+f+" (missing @@END?).";
+  if(st!=="I"){var tl=L.slice(s0);while(tl.length>1&&!tl[tl.length-1].trim())tl.pop();throw{trunc:1,msg:"Truncated AI output: ended inside block #"+(out.length+1)+" for "+f+" (missing @@END?).",n:out.length,end:out.length?out[out.length-1].e:-1,file:f,tail:tl.slice(-5).join("\n")}}
   if(!out.length)throw"No valid @@FILE + @@SEARCH/@@SEARCH_RANGE/@@AFTER/@@BEFORE/@@REPLACE/@@END blocks found.";
   return out;
 }
@@ -296,7 +295,7 @@ function adjL(fx,p,s,rp){
     else out.push(r);
     if(!bad)nw.push(k+1);
   }
-  if(bad)return "per-line indentation fix refused: a REPLACE line cannot be shifted safely.";
+  if(bad)return "per-line indentation fix refused at line "+(s[0]+1)+": a REPLACE line cannot be shifted safely.";
   for(t=0;t<nd.length;t++)if(per[t]&&per[t].m)df.push("line "+(t+1)+": patch "+ind(lead(nd[t]))+", file "+ind(lead(d.fl[t])));
   msg="#"+p.i+": per-line indentation match. SEARCH lines with different indentation: "+df.slice(0,6).join("; ")+(df.length>6?"; ...":"")+". Context lines came from the file; REPLACE lines "+(nw.length?nw.slice(0,10).join(", "):"none")+" are new and took the shift of the nearest SEARCH line with the same indentation. Check the result.";
   fx.w.push(msg);
@@ -380,7 +379,7 @@ function adj(fx,p,s,rp,uf){
     if(d.m==="cut"){if(l.indexOf(d.p)===0)return l.slice(d.p.length);bad=1}
     return l;
   });
-  if(bad)return "indentation fix refused: a REPLACE line is indented less than the SEARCH text, so it cannot be shifted safely.";
+  if(bad)return "indentation fix refused at line "+(s[0]+1)+": a REPLACE line is indented less than the SEARCH text, so it cannot be shifted safely.";
   if(d.m==="add")ms.push("patch was missing "+ind(d.p)+" of indentation");
   else if(d.m==="cut")ms.push("patch had "+ind(d.p)+" too much indentation");
   if(f)ms.push("the first line of the patch had "+ind(f.a)+" but the file has "+ind(f.b));
@@ -465,9 +464,9 @@ function doS(fx,p){
 function doR(fx,p){
   if(!p.a.length||!p.b.length)return "SEARCH_RANGE needs lines on both sides of @@TO.";
   var c=L(fx),s1=find(c,p.a,0);
-  if(s1.length!==1)return "range start anchor matched "+s1.length+" times. "+(s1.length?"":near(c,p.a,0));
+  if(s1.length!==1)return "range start anchor matched "+s1.length+" times"+(s1.length?" (lines "+s1.map(function(x){return x+1}).join(", ")+").":". "+near(c,p.a,0));
   var af=s1[0]+(s1.len?s1.len[0]:p.a.length),s2=find(c,p.b,af,1);
-  if(s2.length!==1)return "range end anchor matched "+s2.length+" times after line "+(s1[0]+1)+". "+(s2.length?"":near(c,p.b,af));
+  if(s2.length!==1)return "range end anchor matched "+s2.length+" times after line "+(s1[0]+1)+(s2.length?" (lines "+s2.map(function(x){return x+1}).join(", ")+").":". "+near(c,p.b,af));
   var end=s2[0]+(s2.len?s2.len[0]:p.b.length),d1=s1.dl?s1.dl[0]:null,d2=s2.dl?s2.dl[0]:null;
   if((d1&&d1.m||d2&&d2.m)&&!(d1&&d2&&dsame(d1,d2)))return "range start and end anchors differ from the file's indentation by different amounts; refusing to guess.";
   if(end-s1[0]>300)fx.w.push("⚠ #"+p.i+": range spans "+(end-s1[0])+" lines (from line "+(s1[0]+1)+"). Check it landed where you expect.");
@@ -554,20 +553,28 @@ function log(cls,html){
   while(g.children.length>50)g.removeChild(g.lastChild);
 }
 function net(a,r){var d=a-r;return "net "+(d>0?"+":d<0?"−":"±")+Math.abs(d)}
+var trunc=null;
 function apply(dry){
   var raw=$("pt").value;if(!raw.trim())return;var r,pid=files[cur].id,sc=tx.scrollTop,sl=tx.scrollLeft;
-  try{r=run(parse(raw),dry,raw)}catch(e){log("e","<b>"+esc(e&&e.message||e)+"</b>");return}
+  try{r=run(parse(raw),dry,raw)}catch(e){
+    if(e&&e.trunc){
+      var ls=raw.replace(/\r\n?/g,"\n").split("\n");
+      trunc={ok:e.n?ls.slice(0,e.end+1).join("\n"):"",n:e.n,file:e.file,tail:e.tail,fixing:0};
+      log("e","<b>"+esc(e.msg)+"</b>"+(e.n?"<small>"+e.n+" complete block(s) finished before cutoff.</small>":"")+(e.n?"<button class='ta'>Apply "+e.n+" complete</button> ":"")+"<button class='tc'>Copy continue prompt</button>");
+    }else log("e","<b>"+esc(e&&e.message||e)+"</b>");
+    return;
+  }
   if(r.errs){log("e","<b>ABORTED: nothing was changed.</b>"+r.errs.map(function(x){return "<small>• "+esc(x)+"</small>"}).join(""));fixOpen(r,raw,dry);return}
   var h="<b>"+(dry?"Dry run OK":"Applied")+"</b> "+r.n+" block(s), "+r.cnt+" file(s): <span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> lines ("+net(r.ta,r.tr)+")";
   r.res.forEach(function(f){
     var at=f.at.length?" · at line "+f.at.slice(0,8).join(", ")+(f.at.length>8?", …":""):"";
     h+="<small>"+(f.nw?"[new] ":"")+esc(f.name)+": +"+f.ad+" −"+f.rm+" ("+net(f.ad,f.rm)+")"+at+"</small>"});
   r.notes.forEach(function(x){h+="<small>"+(x.charAt(0)==="⚠"?"":"ℹ ")+esc(x)+"</small>"});
-  if(!dry)h+="<button class='cr' data-f='"+r.fid+"'>Copy result</button>";
+  if(!dry){h+="<button class='cr' data-f='"+r.fid+"'>Copy result</button>";if(trunc&&trunc.fixing)h+="<button class='tc'>Copy continue prompt</button>"}
   log("k",h);
   if(!dry)fixClose();
   $("sum").innerHTML=(dry?"Dry run: ":"Last apply: ")+"<span class='ad'>+"+r.ta+"</span> <span class='rm'>−"+r.tr+"</span> ("+net(r.ta,r.tr)+")";
-  if(!dry){$("pt").value="";render();if(files[cur].id===pid){tx.scrollTop=sc;tx.scrollLeft=sl}if($("acp").checked)copyText(files[cur].text)}
+  if(!dry){if(trunc&&trunc.fixing){trunc.fixing=0;trunc.ok=""}else trunc=null;$("pt").value="";render();if(files[cur].id===pid){tx.scrollTop=sc;tx.scrollLeft=sl}if($("acp").checked)copyText(files[cur].text)}
 }
 /* ---------- fix failed blocks one at a time ---------- */
 var fst=null;
@@ -578,7 +585,7 @@ function fixOpen(r,raw,dry,keep){
   r.errs.forEach(function(e){var m=/^#(\d+)/.exec(e);if(m){if(+m[1]===keep)k=items.length;items.push({p:B[m[1]-1],err:e,lines:r.bad[m[1]]})}});
   if(!items.length){fixClose();return}
   fst={raw:raw,items:items,sel:0,dry:dry};
-  $("fbox").hidden=false;fixShow(k);
+  $("fbox").hidden=false;$("fcopyall").hidden=items.length<2;fixShow(k);
 }
 function fixShow(k){
   var it=fst.items[k];fst.sel=k;
@@ -587,45 +594,89 @@ function fixShow(k){
   $("fold").textContent=blockText(fst.raw,it.p);
   $("fnew").value="";
 }
+function fixSplice(txt,nbItem,old){
+  var blk=blockText(txt,nbItem).split("\n"),ri;
+  if(nbItem.rp.length===1&&/^@@KEEP(?:\s*\(.*\))?$/i.test(nbItem.rp[0].trim())){
+    ri=blk.findIndex(function(l){return D.test(l)});
+    if(ri>-1)blk=blk.slice(0,ri+1).concat(old.rp,blk.slice(-1));
+  }
+  if(nbItem.file!==old.file)blk=["@@FILE "+nbItem.file].concat(blk,"@@FILE "+old.file);
+  return blk;
+}
 function fixGo(){
   if(!fst)return;
-  var txt=$("fnew").value.replace(/\r\n?/g,"\n"),old=fst.items[fst.sel].p,nb,blk,out;
+  var txt=$("fnew").value.replace(/\r\n?/g,"\n"),old=fst.items[fst.sel].p,nb,out,k,sameFile;
   if(!txt.trim())return;
   if($("pt").value!==fst.raw){$("ferr").textContent="The patch box changed since this error. Press Apply again first.";return}
-  if(!txt.split("\n").some(function(l){return FILE.test(l)}))txt="@@FILE "+old.file+"\n"+txt;
-  try{nb=parse(txt)}catch(e){$("ferr").textContent=String(e&&e.message||e);return}
-  if(nb.length!==1){$("ferr").textContent="Paste exactly one block (found "+nb.length+").";return}
-  blk=blockText(txt,nb[0]).split("\n");
-  if(nb[0].file!==old.file)blk=["@@FILE "+nb[0].file].concat(blk,"@@FILE "+old.file);
-  out=fst.raw.split("\n");
-  $("pt").value=out.slice(0,old.s).concat(blk,out.slice(old.e+1)).join("\n");
-  log("k","<b>Replaced block #"+old.i+"</b> in the patch.");
-  fixCheck(fst.dry,old.i);
+  sameFile=fst.items.every(function(x){return x.p.file===old.file});
+  if(!txt.split("\n").some(function(l){return FILE.test(l)})&&(fst.items.length===1||sameFile))txt="@@FILE "+old.file+"\n"+txt;
+  try{nb=parse(txt)}catch(e){$("ferr").textContent=String(e&&(e.msg||e.message)||e);return}
+  if(nb.length===1){
+    out=fst.raw.split("\n");
+    $("pt").value=out.slice(0,old.s).concat(fixSplice(txt,nb[0],old),out.slice(old.e+1)).join("\n");
+    log("k","<b>Replaced block #"+old.i+"</b> in the patch.");
+    fixCheck(fst.dry,old.i);return;
+  }
+  if(fst.items.length>1&&nb.length===fst.items.length){
+    out=fst.raw.split("\n");
+    for(k=fst.items.length-1;k>=0;k--){old=fst.items[k].p;out=out.slice(0,old.s).concat(fixSplice(txt,nb[k],old),out.slice(old.e+1))}
+    $("pt").value=out.join("\n");
+    log("k","<b>Replaced "+nb.length+" blocks</b> in the patch.");
+    fixCheck(fst.dry);return;
+  }
+  $("ferr").textContent=fst.items.length>1?"Paste 1 block for #"+old.i+", or all "+fst.items.length+" failed blocks in order (found "+nb.length+").":"Paste exactly one block (found "+nb.length+").";
 }
 function fixCheck(dry,keep){
   var raw=$("pt").value,r;
-  try{r=run(parse(raw),true,raw)}catch(e){log("e","<b>"+esc(e&&e.message||e)+"</b>");return}
+  try{r=run(parse(raw),true,raw)}catch(e){log("e","<b>"+esc(e&&(e.msg||e.message)||e)+"</b>");return}
   if(r.errs){log("e",r.errs.length+" block(s) still failing.");fixOpen(r,raw,dry,keep);return}
   fixClose();
   if($("auto").checked&&!dry)apply(false);else log("k","<b>All blocks match.</b> Press Apply.");
 }
+function errCtx(it){
+  var c=it.lines,p=it.p,mm,m,q,at=-1,a,b,span;
+  if(!c)return "";
+  mm=/\(lines ([\d, ]+)\)/.exec(it.err);
+  if(mm)return mm[1].split(",").slice(0,4).map(function(x){
+    var idx=(+x.trim())-1,s=Math.max(0,idx-2),e=Math.min(c.length,idx+3);
+    return "LINES "+(s+1)+"-"+e+":\n"+c.slice(s,e).join("\n");
+  }).join("\n\n");
+  m=/at line (\d+)/.exec(it.err)||/after line (\d+)/.exec(it.err);
+  q=(p.a[0]||"").trim();
+  if(m)at=+m[1]-1;else if(q)at=c.findIndex(function(l){return l.indexOf(q)>-1});
+  if(at<0)return "";
+  span=(p.mode==="R"&&/end anchor/.test(it.err))?p.b.length:p.a.length;
+  a=Math.max(0,at-4);b=Math.min(c.length,at+span+4);
+  return "FILE LINES "+(a+1)+"-"+b+":\n"+c.slice(a,b).join("\n");
+}
+function blkSlim(raw,p){
+  var blk=blockText(raw,p),keep=(p.mode==="AF"||p.mode==="BF"||p.rp.length>6);
+  if(!keep)return {blk:blk,keep:false};
+  var ls=blk.split("\n"),ri=ls.findIndex(function(l){return D.test(l)});
+  if(ri>-1)blk=ls.slice(0,ri+1).concat(["@@KEEP"],ls.slice(-1)).join("\n");
+  return {blk:blk,keep:true};
+}
 function fixCopy(){
   if(!fst)return;
-  var it=fst.items[fst.sel],c=it.lines,ctx="",m,q,at=-1,a,b;
-  if(c){
-    m=/at line (\d+)/.exec(it.err)||/(?:\(lines|after line) (\d+)/.exec(it.err);
-    q=(it.p.a[0]||"").trim();
-    if(m)at=+m[1]-1;else if(q)at=c.findIndex(function(l){return l.indexOf(q)>-1});
-    if(at>-1){
-      a=Math.max(0,at-10);b=Math.min(c.length,at+it.p.a.length+it.p.b.length+15);
-      ctx="\n\nREAL FILE LINES "+(a+1)+"-"+b+":\n"+c.slice(a,b).join("\n");
-    }
-  }
-  copyText("This SRXPatch block failed. Reply with exactly ONE corrected block in a code block, starting with its @@FILE line. Copy SEARCH/anchor text verbatim from the real file lines below.\n\nERROR: "+it.err+"\n\nFAILED BLOCK (file "+it.p.file+"):\n"+blockText(fst.raw,it.p)+ctx);
+  var it=fst.items[fst.sel],s=blkSlim(fst.raw,it.p),cx=errCtx(it);
+  copyText("Fix this failed SRXPatch block. Reply with ONE block in a code block starting with @@FILE. "+
+    (s.keep?"Leave @@REPLACE as @@KEEP unless boundary/context lines changed ("+it.p.rp.length+" lines kept). ":"")+
+    "Copy anchors verbatim.\n\nERROR: "+it.err+"\n\nFAILED (file "+it.p.file+"):\n"+s.blk+(cx?"\n\n"+cx:""));
   flash($("fcopy"),"Copied ✓");
 }
+function fixCopyAll(){
+  if(!fst)return;
+  var anyKeep=false,parts=fst.items.map(function(it){
+    var s=blkSlim(fst.raw,it.p),cx=errCtx(it);if(s.keep)anyKeep=true;
+    return "BLOCK #"+it.p.i+" ("+it.p.file+")\nERROR: "+it.err+"\n"+s.blk+(cx?"\n"+cx:"");
+  });
+  copyText("Fix these "+fst.items.length+" failed SRXPatch blocks. Reply with "+fst.items.length+" corrected blocks IN THIS SAME ORDER inside ONE code block, each starting with @@FILE. "+
+    (anyKeep?"Leave @@REPLACE as @@KEEP unless boundary/context lines changed. ":"")+
+    "Copy anchors verbatim.\n\n"+parts.join("\n\n---\n\n"));
+  flash($("fcopyall"),"Copied ✓");
+}
 $("ftabs").onclick=function(e){var k=e.target.getAttribute("data-k");if(k!==null&&fst)fixShow(+k)};
-$("fgo").onclick=fixGo;$("fcopy").onclick=fixCopy;$("fclose").onclick=fixClose;
+$("fgo").onclick=fixGo;$("fcopy").onclick=fixCopy;$("fcopyall").onclick=fixCopyAll;$("fclose").onclick=fixClose;
 $("fnew").addEventListener("paste",function(){if($("auto").checked)setTimeout(fixGo,30)});
 $("fnew").addEventListener("keydown",function(e){if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();fixGo()}});
 function undo(){
@@ -752,11 +803,22 @@ tx.addEventListener("keydown",function(e){
   sync();
 });
 $("pr").onclick=function(){copyText(PROMPT);flash(this,"Copied ✓")};
+$("cpb").onclick=function(){copyText(files[cur].text);flash(this,"Copied ✓")};
 $("ap").onclick=function(){apply(false)};$("dry").onclick=function(){apply(true)};
 $("un").onclick=undo;$("cl").onclick=function(){$("log").innerHTML=""};
-$("log").addEventListener("click",function(e){var b=e.target;if(b.className==="cr"){var f=byId(+b.getAttribute("data-f"));if(f){copyText(f.text);flash(b,"Copied ✓")}}});
+$("log").addEventListener("click",function(e){var b=e.target,cl=b.className;
+  if(cl==="cr"){var f=byId(+b.getAttribute("data-f"));if(f){copyText(f.text);flash(b,"Copied ✓")}}
+  else if(cl==="ta"&&trunc&&trunc.ok){trunc.fixing=1;$("pt").value=trunc.ok;apply(false)}
+  else if(cl==="tc"&&trunc){
+    copyText("Your previous SRXPatch output cut off inside block #"+(trunc.n+1)+" for "+trunc.file+" right after:\n"+trunc.tail+"\n\n"+
+      (trunc.n?"Continue outputting SRXPatch blocks from that unfinished block to the end. Do NOT repeat the "+trunc.n+" completed block(s). ":"Restart from that block and finish all edits. ")+
+      "Output ONLY SRXPatch blocks in ONE fenced code block.");
+    flash(b,"Copied ✓");
+  }
+});
 $("pt").addEventListener("keydown",function(e){if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();apply(false)}});
 $("pt").addEventListener("paste",function(){if($("auto").checked)setTimeout(function(){apply(false)},30)});
+$("pt").addEventListener("input",function(){trunc=null});
 var ed=$("ed");
 ed.addEventListener("dragover",function(e){e.preventDefault();ed.classList.add("drop")});
 ed.addEventListener("dragleave",function(){ed.classList.remove("drop")});
@@ -779,7 +841,18 @@ function splitCalc(){
   sparts=[];
   var key=f.id+":"+n+":"+f.text.length;if(key!==skey){skey=key;sdone={}}
   if(!(n>=1)){box.textContent="Enter lines per chunk (1 or more).";return}
-  for(i=0;i<tot;i+=n){var t=lines.slice(i,i+n).join("\n");sparts.push({a:i+1,b:Math.min(i+n,tot),text:t,sz:new Blob([t]).size})}
+  for(i=0;i<tot;i=end){
+    var end=Math.min(i+n,tot),minCut=i+Math.max(1,n-Math.min(30,Math.floor(n/3))),j,cut=-1;
+    if(end<tot){
+      for(j=end;j>minCut;j--){
+        if(!lines[j-1].trim()){cut=j;break}
+        if(cut<0&&/^(?:function\b|class\b|def\b|export\b|async\s+function\b|const\b|let\b|var\b|<\/|\})/.test(lines[j]))cut=j;
+      }
+      if(cut>i)end=cut;
+    }
+    var t=lines.slice(i,end).join("\n");
+    sparts.push({a:i+1,b:end,text:t,sz:new Blob([t]).size});
+  }
   k=sparts.length;
   sparts.forEach(function(p){bytes+=p.sz});
   h="<small style='color:var(--mu);display:block'>"+tot.toLocaleString()+" lines → <b>"+k+" chunk"+(k===1?"":"s")+"</b>, "+fmtSz(bytes)+" total</small>";
@@ -809,7 +882,7 @@ $("slist").addEventListener("click",function(e){
   var b=e.target,i=b.getAttribute&&b.getAttribute("data-i");if(i===null||i===undefined)return;
   var p=sparts[+i],f=files[cur],tot=cnt(f.text),k=sparts.length,pre="";
   if(!p)return;
-  if($("sh").checked)pre="[Part "+(+i+1)+"/"+k+" of "+f.name+", lines "+p.a+"-"+p.b+" of "+tot+"]\n\n";
+  if($("sh").checked)pre="[Part "+(+i+1)+"/"+k+" of "+f.name+", lines "+p.a+"-"+p.b+" of "+tot+(+i+1<k?'. Wait for remaining parts; reply only "OK".':'')+"]\n\n";
   copyText(pre+p.text);sdone[+i]=1;b.classList.add("dn");b.textContent="Copied ✓";
 });
 

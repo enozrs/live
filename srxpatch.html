@@ -145,7 +145,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
 var $=function(i){return document.getElementById(i)},files=[],cur=0,hist=[],uid=0,n=1,raf=0,ft=0,dirty=false,MAXF=20*1048576,lc={t:null};
 var KEY="srxpatch.v1",CAP=4e6,svt=0,svw=false;
 var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@SEARCH\s*$/,R=/^ {0,3}@@SEARCH_RANGE\s*$/,T_=/^ {0,3}@@TO\s*$/,X=/^ {0,3}@@REGEX\s*$/,AF=/^ {0,3}@@AFTER\s*$/,BF=/^ {0,3}@@BEFORE\s*$/,FL=/^ {0,3}@@FLAGS[:\s]*([a-z]*)\s*$/,D=/^ {0,3}@@REPLACE\s*$/,E=/^ {0,3}@@END\s*$/;
-var PROMPT='When I say "SRXPatch", output ALL edits as SRXPatch blocks inside ONE fenced code block (4 backticks if code contains triple backticks). No full files, no line numbers, no "// ...". Put big new features in new files. Outside the code block (after it): at most 1-2 brief lines ONLY for caveats, manual steps, or answering a question—no intro or recap.\n\n@@FILE path/file.ext   (stays active until next @@FILE)\n\n1) INSERT (addition; anchor is NOT repeated in @@REPLACE):\n@@AFTER   (or @@BEFORE)\nunique anchor line(s)\n@@REPLACE\nnew lines\n@@END\n\n2) SEARCH (edit/delete <=10 lines; empty @@REPLACE deletes):\n@@SEARCH\nchanged lines (+1 context line ONLY if generic)\n@@REPLACE\nreplacement (re-emit any context lines)\n@@END\n\n3) SEARCH_RANGE (contiguous rewrite >10 lines or delete >5 lines; @@REPLACE replaces anchors too—re-emit kept anchors):\n@@SEARCH_RANGE\n1 unique start line (2 max if generic)\n@@TO\n1 unique end line after start (2 max if generic)\n@@REPLACE\nreplacement\n@@END\n\n4) NEW FILE:\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\ncontents\n@@END\n\nRULES:\n- NEVER output unchanged lines inside @@SEARCH or @@REPLACE (except 1 needed context line or kept range anchors). Prefer multiple tiny @@SEARCH/@@AFTER blocks over one large @@SEARCH_RANGE.\n- Every @@SEARCH/anchor/range-start must match once; range-end must match once after start. No leading/trailing blank lines in anchors.\n- For long lines, @@SEARCH/anchor may be a unique >=12-char fragment—only that fragment is replaced.\n- Copy lines verbatim (incl. indentation); match surrounding indentation in @@REPLACE.\n';
+var PROMPT='When I say "SRXPatch", output ALL edits as SRXPatch blocks inside ONE fenced code block (4 backticks if code contains triple backticks). No full files, no line numbers, no "// ...". Put big new features in new files. Outside the code block (after it): at most 1-2 brief lines ONLY for caveats, manual steps, or answering a question—no intro or recap.\n\n@@FILE path/file.ext   (stays active until next @@FILE)\n\n1) INSERT (addition; anchor is NOT repeated in @@REPLACE):\n@@AFTER   (or @@BEFORE)\nunique anchor line(s)\n@@REPLACE\nnew lines\n@@END\n\n2) SEARCH (edit/delete <=10 lines; empty @@REPLACE deletes):\n@@SEARCH\nchanged lines (+1 context line ONLY if generic)\n@@REPLACE\nreplacement (re-emit any context lines)\n@@END\n\n3) SEARCH_RANGE (contiguous rewrite >10 lines or delete >5 lines; @@REPLACE replaces anchors too—re-emit kept anchors):\n@@SEARCH_RANGE\nONLY 1-2 start lines (NEVER middle lines)\n@@TO\nONLY 1-2 end lines after start\n@@REPLACE\nreplacement\n@@END\n\n4) NEW FILE:\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\ncontents\n@@END\n\nRULES:\n- NEVER put middle lines in @@SEARCH_RANGE or unchanged lines in @@SEARCH/@@REPLACE (except 1 needed context line or kept range anchors). Prefer tiny @@SEARCH/@@AFTER blocks over @@SEARCH_RANGE.\n- Every @@SEARCH/anchor/range-start must match once; range-end must match once after start. No leading/trailing blank lines in anchors.\n- For long lines, @@SEARCH/anchor may be a unique >=12-char fragment—only that fragment is replaced.\n- Copy lines verbatim (incl. indentation); match surrounding indentation in @@REPLACE.\n';
 function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
 function lineSpan(x){return cnt(x)}
 function mk(name,text){return {id:++uid,name:name,text:text,n:cnt(text)}}
@@ -466,7 +466,10 @@ function doR(fx,p){
   var c=L(fx),s1=find(c,p.a,0);
   if(s1.length!==1)return "range start anchor matched "+s1.length+" times"+(s1.length?" (lines "+s1.map(function(x){return x+1}).join(", ")+").":". "+near(c,p.a,0));
   var af=s1[0]+(s1.len?s1.len[0]:p.a.length),s2=find(c,p.b,af,1);
-  if(s2.length!==1)return "range end anchor matched "+s2.length+" times after line "+(s1[0]+1)+(s2.length?" (lines "+s2.map(function(x){return x+1}).join(", ")+").":". "+near(c,p.b,af));
+  if(s2.length!==1){
+    if(!s2.length&&p.a.length>1){var ins=find(c,p.b,s1[0]+1,1);if(ins.length&&ins[0]<af)return "range end anchor matched inside @@SEARCH_RANGE at line "+(ins[0]+1)+": keep ONLY 1-2 start lines in @@SEARCH_RANGE, not the whole region."}
+    return "range end anchor matched "+s2.length+" times after line "+(s1[0]+1)+(s2.length?" (lines "+s2.map(function(x){return x+1}).join(", ")+").":". "+near(c,p.b,af));
+  }
   var end=s2[0]+(s2.len?s2.len[0]:p.b.length),d1=s1.dl?s1.dl[0]:null,d2=s2.dl?s2.dl[0]:null;
   if((d1&&d1.m||d2&&d2.m)&&!(d1&&d2&&dsame(d1,d2)))return "range start and end anchors differ from the file's indentation by different amounts; refusing to guess.";
   if(end-s1[0]>300)fx.w.push("⚠ #"+p.i+": range spans "+(end-s1[0])+" lines (from line "+(s1[0]+1)+"). Check it landed where you expect.");
@@ -650,11 +653,18 @@ function errCtx(it){
   return "FILE LINES "+(a+1)+"-"+b+":\n"+c.slice(a,b).join("\n");
 }
 function blkSlim(raw,p){
-  var blk=blockText(raw,p),keep=(p.mode==="AF"||p.mode==="BF"||p.rp.length>6);
-  if(!keep)return {blk:blk,keep:false};
-  var ls=blk.split("\n"),ri=ls.findIndex(function(l){return D.test(l)});
-  if(ri>-1)blk=ls.slice(0,ri+1).concat(["@@KEEP"],ls.slice(-1)).join("\n");
-  return {blk:blk,keep:true};
+  var blk=blockText(raw,p),keep=(p.mode==="AF"||p.mode==="BF"||p.rp.length>6),slimA=(p.mode==="R"&&p.a.length>5);
+  if(!keep&&!slimA)return {blk:blk,keep:false};
+  var ls=blk.split("\n"),ti,ri;
+  if(slimA){
+    ti=ls.findIndex(function(l){return T_.test(l)});
+    if(ti>3)ls=ls.slice(0,3).concat(["... ("+(ti-3)+" middle lines omitted — keep ONLY 1-2 start lines here)"],ls.slice(ti));
+  }
+  if(keep){
+    ri=ls.findIndex(function(l){return D.test(l)});
+    if(ri>-1)ls=ls.slice(0,ri+1).concat(["@@KEEP"],ls.slice(-1));
+  }
+  return {blk:ls.join("\n"),keep:keep};
 }
 function fixCopy(){
   if(!fst)return;

@@ -131,6 +131,8 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
       <label><input type="checkbox" id="acp"> Auto-copy result</label>
       <label title="If a SEARCH does not match, retry with a uniform indentation shift and blank-line tolerance. Uses are logged."><input type="checkbox" id="fix" checked> Indent fix</label>
       <hr>
+      <button type="button" id="mcp" title="Copy all open tabs into one clipboard block with per-file boundaries">Copy all files</button>
+      <button type="button" id="mcc" title="Copy only changed/patched tabs into one clipboard block with per-file boundaries">Copy changed only</button>
       <button type="button" id="mza" title="Download all open tabs as a single .zip archive">Save all as .zip</button>
       <button type="button" id="mca" class="dg" title="Close all open tabs (Alt/Option+Shift+W; undoable)">Close all tabs <span>⌥⇧W</span></button>
     </div>
@@ -146,7 +148,7 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
       <textarea id="ri" rows="1" wrap="off" placeholder="Replace (regex: \n \t allowed)" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
       <button id="fr" title="Regex">.*</button><button id="fcs" title="Case sensitive">Aa</button>
       <span id="fn"></span>
-      <button id="fp">◀</button><button id="fx">▶</button><button id="fa">Replace All</button><button id="fz">✕</button>
+      <button id="fp">◀</button><button id="fx">▶</button><button id="f1" title="Replace current match and find next">Replace</button><button id="fa">Replace All</button><button id="fz">✕</button>
     </div>
     <textarea id="tx" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Paste your code here, or drop files onto this panel. Cmd/Ctrl+F opens Find &amp; Replace. Option/Alt+W closes tab. Double-click a tab to rename it."></textarea>
     <iframe id="pv" title="Preview" sandbox="allow-scripts allow-forms allow-modals" hidden></iframe>
@@ -189,6 +191,17 @@ textarea{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;backgroun
 (function(){
 var $=function(i){return document.getElementById(i)},files=[],cur=0,hist=[],uid=0,n=1,raf=0,ft=0,dirty=false,MAXF=20*1048576,lc={t:null};
 var KEY="srxpatch.v1",CAP=4e6,svt=0,svw=false;
+var PKEY="srxpatch.prefs.v1";
+function savePrefs(){
+  try{localStorage.setItem(PKEY,JSON.stringify({auto:$("auto").checked,acp:$("acp").checked,fix:$("fix").checked,sh:$("sh").checked,sn:$("sn").value}))}catch(e){}
+}
+function loadPrefs(){
+  try{
+    var p=JSON.parse(localStorage.getItem(PKEY)||"null");if(!p)return;
+    ["auto","acp","fix","sh"].forEach(function(id){if(typeof p[id]==="boolean")$(id).checked=p[id]});
+    if(p.sn!==undefined&&parseInt(p.sn,10)>=1)$("sn").value=String(parseInt(p.sn,10));
+  }catch(e){}
+}
 var FILE=/^ {0,3}(?:#+\s*)?(?:\*\*)?@@FILE[:\s]+(.+?)(?:\*\*)?\s*$/,S=/^ {0,3}@@SEARCH\s*$/,R=/^ {0,3}@@SEARCH_RANGE\s*$/,T_=/^ {0,3}@@TO\s*$/,X=/^ {0,3}@@REGEX\s*$/,AF=/^ {0,3}@@AFTER\s*$/,BF=/^ {0,3}@@BEFORE\s*$/,FL=/^ {0,3}@@FLAGS[:\s]*([a-z]*)\s*$/,D=/^ {0,3}@@REPLACE\s*$/,E=/^ {0,3}@@END\s*$/;
 var PROMPT='When I say "SRXPatch", output ALL edits as SRXPatch blocks inside ONE fenced code block (4 backticks if code contains triple backticks). No full files, no line numbers, no "// ...". Put big new features in new files. Outside the code block (after it): at most 1-2 brief lines ONLY for caveats, manual steps, or answering a question—no intro or recap.\n\n@@FILE path/file.ext   (stays active until next @@FILE)\n\n1) INSERT (addition; anchor is NOT repeated in @@REPLACE):\n@@AFTER   (or @@BEFORE)\nunique anchor line(s)\n@@REPLACE\nnew lines\n@@END\n\n2) SEARCH (edit/delete <=10 lines; empty @@REPLACE deletes):\n@@SEARCH\nchanged lines (+1 context line ONLY if generic)\n@@REPLACE\nreplacement (re-emit any context lines)\n@@END\n\n3) SEARCH_RANGE (contiguous rewrite >10 lines or delete >5 lines; @@REPLACE replaces anchors too—re-emit kept anchors):\n@@SEARCH_RANGE\nONLY 1-2 start lines (NEVER middle lines)\n@@TO\nONLY 1-2 end lines after start\n@@REPLACE\nreplacement\n@@END\n\n4) NEW FILE:\n@@FILE path/new.ext\n@@SEARCH\n@@REPLACE\ncontents\n@@END\n\nRULES:\n- NEVER put middle lines in @@SEARCH_RANGE or unchanged lines in @@SEARCH/@@REPLACE (except 1 needed context line or kept range anchors). Prefer tiny @@SEARCH/@@AFTER blocks over @@SEARCH_RANGE.\n- Every @@SEARCH/anchor/range-start must match once; range-end must match once after start. No leading/trailing blank lines in anchors.\n- For long lines, @@SEARCH/anchor may be a unique >=12-char fragment—only that fragment is replaced.\n- Copy lines verbatim (incl. indentation); match surrounding indentation in @@REPLACE.\n';
 function cnt(s){var c=1,i=-1;while((i=s.indexOf("\n",i+1))>-1)c++;return c}
@@ -200,7 +213,7 @@ function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;
 function escA(s){return esc(s).replace(/"/g,"&quot;")}
 function warn(m){var w=$("wn");w.textContent=m;w.hidden=false;clearTimeout(warn.t);warn.t=setTimeout(function(){w.hidden=true},6000)}
 function big(len){if(len>MAXF)warn("Large file: "+(len/1048576).toFixed(1)+" MB (over 20 MB). Editing may be slow.")}
-function pushHist(s,c,p,cl,q,all){dirty=false;hist.push({s:s,c:c,p:p,cl:cl,q:q,all:all});if(hist.length>25)hist.shift()}
+function pushHist(s,c,p,cl,q,all,ch){dirty=false;hist.push({s:s,c:c,p:p,cl:cl,q:q,all:all,ch:ch});if(hist.length>25)hist.shift()}
 
 /* ---------- persistence (localStorage, no expiry, 4M char cap) ---------- */
 function sv(){clearTimeout(svt);svt=setTimeout(saveNow,500)}
@@ -209,7 +222,7 @@ function saveNow(){
   for(i=0;i<files.length;i++)tot+=files[i].text.length+files[i].name.length;
   if(tot>CAP){if(!svw){svw=true;warn("Too large to autosave ("+(tot/1e6).toFixed(1)+"M characters, limit 4M). A refresh will lose changes.")}return}
   try{
-    localStorage.setItem(KEY,JSON.stringify({t:Date.now(),cur:cur,files:files.map(function(f){return {name:f.name,text:f.text}})}));
+    localStorage.setItem(KEY,JSON.stringify({t:Date.now(),cur:cur,files:files.map(function(f){return {name:f.name,text:f.text,chg:f.chg?1:0}})}));
     svw=false;
   }catch(e){if(!svw){svw=true;warn("Autosave failed (browser storage is full or blocked).")}}
 }
@@ -218,7 +231,7 @@ function load(){
     var d=JSON.parse(localStorage.getItem(KEY)||"null");
     if(!d||!d.files||!d.files.length)return;
     var age=Date.now()-d.t,any=false;
-    d.files.forEach(function(x){var f=mk(String(x.name||"untitled"),String(x.text||""));files.push(f);if(f.text)any=true;
+    d.files.forEach(function(x){var f=mk(String(x.name||"untitled"),String(x.text||""));if(x.chg)f.chg=true;files.push(f);if(f.text)any=true;
       var m=/^untitled-(\d+)$/.exec(f.name);if(m&&+m[1]>n)n=+m[1]});
     cur=Math.max(0,Math.min(d.cur|0,files.length-1));
     if(any){var mins=Math.round(age/60000);warn("Restored "+files.length+" tab(s) from "+(mins<60?mins+" min":mins<1440?Math.round(mins/60)+" h":Math.round(mins/1440)+" d")+" ago.")}
@@ -585,14 +598,14 @@ function run(P,dry,raw,opts){
   });
   if(errs.length)return {errs:errs,bad:bad};
   if(ren&&!dry){ren[0].name=ren[1];notes.push("Renamed tab to '"+ren[1]+"'.")}
-  var res=[],ta=0,tr=0,s={},cr=[],fid=null;
+  var res=[],ta=0,tr=0,s={},ch={},cr=[],fid=null;
   ord.forEach(function(k){var x=st[k];ta+=x.ad;tr+=x.rm;res.push({name:x.nw?x.name:x.f.name,ad:x.ad,rm:x.rm,nw:x.nw,at:x.at});x.w.forEach(function(w){notes.push(w)})});
   if(!dry){
     ord.forEach(function(k){var x=st[k],t=T(x),f;
-      if(x.nw){f=mk(x.name,t);files.push(f);cr.push(f.id)}
-      else{f=x.f;s[f.id]=f.text;f.text=t;f.n=cnt(t)}
+      if(x.nw){f=mk(x.name,t);f.chg=true;files.push(f);cr.push(f.id)}
+      else{f=x.f;s[f.id]=f.text;ch[f.id]=!!f.chg;f.text=t;f.n=cnt(t);f.chg=true}
       if(fid===null)fid=f.id});
-    pushHist(s,cr,"histPatch" in o?o.histPatch:raw,null,o.qDone||null);cur=files.indexOf(byId(fid));
+    pushHist(s,cr,"histPatch" in o?o.histPatch:raw,null,o.qDone||null,null,ch);cur=files.indexOf(byId(fid));
   }
   return {res:res,ta:ta,tr:tr,notes:notes,cnt:ord.length,n:P.length,fid:fid};
 }
@@ -809,6 +822,18 @@ function zipEntries(list){
   ev.setUint32(12,cdSz,true);ev.setUint32(16,off,true);ev.setUint16(20,0,true);
   return new Blob(parts.concat(cd,[end]),{type:"application/zip"});
 }
+function isChanged(f){return !!(f.chg||(f.savedText!==undefined&&f.text!==f.savedText))}
+function fenceFor(t){var m=t.match(/`{3,}/g),k=3;if(m)m.forEach(function(s){if(s.length>=k)k=s.length+1});return "`".repeat(k)}
+function fmtFile(f){var fn=fenceFor(f.text),body=f.text?f.text+(f.text.charAt(f.text.length-1)==="\n"?"":"\n"):"";return "===== FILE: "+f.name+" =====\n"+fn+"\n"+body+fn+"\n===== END FILE: "+f.name+" ====="}
+function copyFiles(onlyChanged){
+  if(!files.length||(files.length===1&&!files[0].text&&/^untitled-\d+$/.test(files[0].name))){warn("Nothing to copy.");return}
+  var list=onlyChanged?files.filter(isChanged):files.slice();
+  if(!list.length){warn("No changed files yet.");return}
+  var out=list.map(fmtFile).join("\n\n");
+  copyText(out);
+  var names=list.slice(0,6).map(function(f){return esc(f.name)}).join(", ")+(list.length>6?", …":"");
+  log("k","<b>Copied "+list.length+" "+(onlyChanged?"changed ":"")+"file(s)</b> (~"+fmtTok(out.length)+" tokens)<small>"+names+"</small>");
+}
 function downloadAllZip(){
   if(!files.length||(files.length===1&&!files[0].text&&/^untitled-\d+$/.test(files[0].name))){warn("Nothing to save.");return}
   var b=zipEntries(files),u=URL.createObjectURL(b),a=document.createElement("a");
@@ -953,8 +978,8 @@ function qPasteFile(g){
     var existing=resolve(g.file).f,tab;
     if(existing){
       if(text!==null){
-        var s={};s[existing.id]=existing.text;pushHist(s,[]);
-        existing.text=text.replace(/\r\n?/g,"\n");existing.n=cnt(existing.text);
+        var s={},ch={};s[existing.id]=existing.text;ch[existing.id]=!!existing.chg;pushHist(s,[],null,null,null,null,ch);
+        existing.text=text.replace(/\r\n?/g,"\n");existing.n=cnt(existing.text);existing.chg=false;
       }
       tab=existing;
     }else if(text!==null||!g.isNew){
@@ -998,20 +1023,20 @@ function loadFileEntries(list){
   function fin(){
     if(--rem>0)return;
     if(!loaded.length)return;
-    var s={},cr=[],hasS=false,touched=null;
+    var s={},ch={},cr=[],hasS=false,touched=null;
     loaded.forEach(function(x){
       var ex=null,i;
       for(i=0;i<files.length;i++)if(files[i].name===x.name){ex=files[i];break}
       if(ex){
-        if(ex.text!==x.text){s[ex.id]=ex.text;hasS=true;ex.text=x.text;ex.n=cnt(x.text)}
+        if(ex.text!==x.text){s[ex.id]=ex.text;ch[ex.id]=!!ex.chg;hasS=true;ex.text=x.text;ex.n=cnt(x.text);ex.chg=false}
         touched=ex;
       }else if(files.length===1&&!files[0].text&&/^untitled-\d+$/.test(files[0].name)){
-        files[0].name=x.name;files[0].text=x.text;files[0].n=cnt(x.text);touched=files[0];
+        files[0].name=x.name;files[0].text=x.text;files[0].n=cnt(x.text);files[0].chg=false;touched=files[0];
       }else{
         var nf=mk(x.name,x.text);files.push(nf);cr.push(nf.id);touched=nf;
       }
     });
-    if(hasS||cr.length)pushHist(s,cr,null);
+    if(hasS||cr.length)pushHist(s,cr,null,null,null,null,ch);
     if(touched)cur=files.indexOf(touched);
     render();
     if(qst)log("k","<b>Loaded "+loaded.length+" file(s)</b> into tabs.");
@@ -1033,6 +1058,8 @@ setb.onclick=function(e){e.stopPropagation();setOpen(setm.hidden)};
 $("setdd").onclick=function(e){e.stopPropagation()};
 document.addEventListener("click",function(){if(!setm.hidden)setOpen(false)});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!setm.hidden)setOpen(false)});
+$("mcp").onclick=function(){setOpen(false);copyFiles(false)};
+$("mcc").onclick=function(){setOpen(false);copyFiles(true)};
 $("mza").onclick=function(){setOpen(false);downloadAllZip()};
 $("mca").onclick=function(){setOpen(false);closeAllTabs()};
 $("qfile").onchange=function(){
@@ -1078,6 +1105,7 @@ function undo(){
   }
   h.c.forEach(function(i){var x=byId(i);if(x)files.splice(files.indexOf(x),1)});
   for(id in h.s){f=byId(+id);if(f){f.text=h.s[id];f.n=cnt(f.text)}}
+  if(h.ch)for(id in h.ch){f=byId(+id);if(f)f.chg=h.ch[id]}
   if(h.cl){files.splice(Math.min(h.cl.i,files.length),0,h.cl.f);cur=files.indexOf(h.cl.f)}
   if(h.p&&!$("pt").value.trim()){$("pt").value=h.p;back=true}
   if(h.q)h.q.forEach(function(g){g.done=false;g.lastFid=null});
@@ -1183,7 +1211,7 @@ function stats(){
     $("sp").textContent="Line: "+lineAt(t,p).toLocaleString()+"  Col: "+(p-ls+1);
   });
 }
-function sync(v){fsel=null;dirty=true;var f=files[cur];f.text=v===undefined?tx.value:v;f.n=cnt(f.text);lc={t:null};markTabs();stats();dfc();sv();clearTimeout(pvT);pvT=setTimeout(pvCheck,300)}
+function sync(v){fsel=null;dirty=true;var f=files[cur],nv=v===undefined?tx.value:v;if(f.text&&nv!==f.text)f.chg=true;f.text=nv;f.n=cnt(f.text);lc={t:null};markTabs();stats();dfc();sv();clearTimeout(pvT);pvT=setTimeout(pvCheck,300)}
 function copyText(s){
   return (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(s):Promise.reject()).catch(function(){
     var t=document.createElement("textarea");t.value=s;document.body.appendChild(t);t.select();try{document.execCommand("copy")}catch(e){}t.remove()});
@@ -1354,12 +1382,24 @@ function fstep(d){
   if(y<tx.scrollTop+lh||y>tx.scrollTop+tx.clientHeight-2*lh)tx.scrollTop=Math.max(0,y-tx.clientHeight/2+lh/2);
   fsel={s:res.index,e:res.index+res[0].length};
 }
+function fone(){
+  var re,f=files[cur],t=f.text,ss=tx.selectionStart,se=tx.selectionEnd,m;
+  try{re=fre()}catch(e){return}if(!re)return;
+  re.lastIndex=ss;m=re.exec(t);
+  if(!m||m.index!==ss||m[0].length!==se-ss){fstep(1);return}
+  var rx=$("fr").classList.contains("on"),rs=rx?unesc($("ri").value):$("ri").value;
+  var rep=rx?expand(rs,Array.prototype.slice.call(m).concat([m.index,t])):rs;
+  var s={},ch={};s[f.id]=t;ch[f.id]=!!f.chg;pushHist(s,[],null,null,null,null,ch);
+  f.text=t.slice(0,ss)+rep+t.slice(se);f.n=cnt(f.text);f.chg=true;
+  var sc=tx.scrollTop,sl=tx.scrollLeft;render();tx.scrollTop=sc;tx.scrollLeft=sl;
+  var nxt=ss+rep.length;tx.setSelectionRange(nxt,nxt);fstep(1);
+}
 function fall(){
   var re,f=files[cur],t=f.text,rx=$("fr").classList.contains("on"),rs=rx?unesc($("ri").value):$("ri").value,ad=0,rm=0,c=0;
   try{re=fre()}catch(e){return}if(!re)return;
   var out=t.replace(re,function(){var a=arguments,o=rx?expand(rs,a):rs;c++;rm+=lineSpan(a[0]);ad+=lineSpan(o);return o});
   if(!c){$("fn").textContent="0 matches";return}
-  var s={};s[f.id]=t;pushHist(s,[]);f.text=out;f.n=cnt(out);
+  var s={},ch={};s[f.id]=t;ch[f.id]=!!f.chg;pushHist(s,[],null,null,null,null,ch);f.text=out;f.n=cnt(out);f.chg=true;
   var sc=tx.scrollTop,sl=tx.scrollLeft;render();tx.scrollTop=sc;tx.scrollLeft=sl;
   log("k","<b>Replace All</b> in "+esc(f.name)+": "+c+" replacement(s), <span class='ad'>+"+ad+"</span> <span class='rm'>−"+rm+"</span> lines ("+net(ad,rm)+")<button class='cr' data-f='"+f.id+"'>Copy result</button>");
 }
@@ -1386,10 +1426,12 @@ $("ri").addEventListener("input",function(){grow(this)});
 $("fi").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();fstep(1)}});
 $("ri").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();fall()}});
 ["fr","fcs"].forEach(function(i){$(i).onclick=function(){this.classList.toggle("on");fcount()}});
-$("fx").onclick=function(){fstep(1)};$("fp").onclick=function(){fstep(-1)};$("fa").onclick=fall;$("fz").onclick=closeFind;
+$("fx").onclick=function(){fstep(1)};$("fp").onclick=function(){fstep(-1)};$("f1").onclick=fone;$("fa").onclick=fall;$("fz").onclick=closeFind;
 window.addEventListener("pagehide",saveNow);
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")saveNow()});
-load();render();
+["auto","acp","fix","sh"].forEach(function(id){$(id).addEventListener("change",savePrefs)});
+$("sn").addEventListener("input",savePrefs);
+loadPrefs();load();render();
 })();
 </script>
 </body>
